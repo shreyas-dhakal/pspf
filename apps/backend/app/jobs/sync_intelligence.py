@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.engines.lifecycle.client import freshness, lifecycle_data
 from app.engines.normalisation.store import dispatch_job, lock_org
-from app.engines.vulnerability.feeds import feed_update, sync_epss, sync_grype, sync_kev, sync_nvd
+from app.engines.vulnerability.feeds import feed_update, grype_db_available, sync_epss, sync_grype, sync_kev, sync_nvd
 from app.engines.vulnerability.store import lock_vulnerabilities
 from app.jobs.celery_app import celery_app, create_job
 from app.models import Asset, DataSource, Job, Organisation, SourceFreshness
@@ -63,7 +63,8 @@ def sync_intelligence(force=False, enqueue_orgs=True):
             def saved_operation():
                 with db.begin_nested():
                     return run()
-            summaries[source] = feed_update(db, source, saved_operation, force=force)
+            force_source = force or (source == "grype_db" and not grype_db_available())
+            summaries[source] = feed_update(db, source, saved_operation, force=force_source)
             db.commit()
     if enqueue_orgs:
         summaries["organisation_jobs"] = schedule_assessments(force)

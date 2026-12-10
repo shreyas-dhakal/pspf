@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.collectors.api_support import Admin, Analyst, Database, Idempotency, Page, PageSize, Viewer, discovery_job
 from app.core.evidence import record_evidence
 from app.engines.normalisation.store import evidence_ids, pagination, require_owned, row_dict, scoped
+from app.engines.normalisation.snapshots import snapshot_coverage
 from app.engines.vulnerability.store import canonical_vulnerability
 from app.models import Asset, Evidence, ScanSnapshot, SourceFreshness, VulnerabilityFinding, VulnerabilityRecord
 
@@ -71,9 +72,11 @@ def source_freshness(ctx: Viewer, db: Database):
 def finding_diff(snapshot_id: uuid.UUID, ctx: Viewer, db: Database):
     snapshot = require_owned(db, ScanSnapshot, ctx.organisation_id, snapshot_id)
     diff = snapshot.diff_from_previous or {}
-    return {"snapshot_id": snapshot_id, "previous_snapshot_id": diff.get("previous_snapshot_id"),
-            "finding_comparison_available": diff.get("finding_comparison_available", False),
-            "finding_methods": diff.get("finding_methods"), "finding_changes": diff.get("finding_changes")}
+    coverage = snapshot_coverage(snapshot)
+    assessed = coverage["vulnerability_coverage"] == "assessed"
+    return {**coverage, "snapshot_id": snapshot_id, "previous_snapshot_id": diff.get("previous_snapshot_id"),
+            "finding_comparison_available": assessed and diff.get("finding_comparison_available", False),
+            "finding_methods": diff.get("finding_methods"), "finding_changes": diff.get("finding_changes") if assessed else None}
 
 
 @router.get("/{finding_id}")

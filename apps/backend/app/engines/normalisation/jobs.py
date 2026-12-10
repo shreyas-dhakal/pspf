@@ -17,7 +17,7 @@ from app.engines.lifecycle.client import lifecycle_data
 from app.engines.lifecycle.client import freshness
 from app.engines.lifecycle.resolve import resolve_asset, slug_for
 from app.engines.normalisation.identity import Observation
-from app.engines.normalisation.snapshots import create_snapshot
+from app.engines.normalisation.snapshots import create_snapshot, snapshot_coverage
 from app.engines.normalisation.store import lock_org, owned, scoped, upsert_asset
 from app.engines.vulnerability.feeds import cached_osv, feed_update, sync_epss, sync_kev, sync_nvd
 from app.engines.vulnerability.scanner_matches import grype_matches, trivy_matches
@@ -60,17 +60,19 @@ def asset_list(ctx):
     return list(ctx.db.scalars(query))
 
 
-def target_snapshot(ctx, name, tool, assets, findings=None, methods=None):
+def target_snapshot(ctx, name, tool, assets, findings=None, methods=None, scanner_errors=None):
     scan = ScanJob(organisation_id=ctx.organisation_id, job_id=ctx.job.id, scope_id=ctx.job.scope_id,
                    tool=tool, target=name[:1024])
     ctx.db.add(scan)
     ctx.db.flush()
-    return create_snapshot(ctx.db, ctx.organisation_id, scan, name, assets, findings, methods)
+    return create_snapshot(ctx.db, ctx.organisation_id, scan, name, assets, findings, methods, scanner_errors)
 
 
-def result_for(snapshot, errors=None):
-    return {"snapshot_id": str(snapshot.id), "asset_count": snapshot.asset_count,
-            "finding_count": snapshot.finding_count, "scanner_errors": errors or {}}
+def result_for(ctx, snapshot):
+    coverage = snapshot_coverage(snapshot)
+    if coverage["warnings"]:
+        ctx.job.message = coverage["warnings"][0]
+    return {"snapshot_id": str(snapshot.id), "asset_count": snapshot.asset_count, **coverage}
 
 
 def import_input(ctx, workdir, source):
@@ -103,7 +105,7 @@ def import_input(ctx, workdir, source):
                            deployment_state="declared", attributes={"image_reference": image})
         temporary = workdir / "image.cdx.json"
         temporary.write_bytes(raw)
-        results, errors = scan_sbom(temporary, workdir, cancel, grype_required=True)
+        results, errors = scan_sbom(temporary, workdir, cancel)
     else:
         data = json_document(path)
         observations = cyclone_components(data) if kind == "cyclonedx" else spdx_components(data)
@@ -170,7 +172,7 @@ def run_import(ctx):
 def _run_import(ctx):
     previous = completed_snapshot(ctx)
     if previous:
-        return result_for(previous)
+        return result_for(ctx, previous)
     db, org = ctx.db, ctx.organisation_id
     source = owned(db, DataSource, org, uuid.UUID(ctx.params["source_id"]))
     if not source:
@@ -183,7 +185,7 @@ def _run_import(ctx):
     ctx.progress(0.65, "Recording inventory and evidence")
     lock_org(db, org)
     if previous := completed_snapshot(ctx):
-        return result_for(previous)
+        return result_for(ctx, previous)
     source_key = f"{source.kind}:{config['source_key']}"
     source_type = {"repo_zip": "scanner", "git": "scanner", "docker_image": "scanner",
                    "spdx": "sbom", "cyclonedx": "sbom"}.get(source.kind, source.kind)
@@ -208,10 +210,10 @@ def _run_import(ctx):
     matches = [*grype_matches(scans.get("grype", {})), *trivy_matches(scans.get("trivy", {}))]
     grouped = gather(db, matches_to_assets(assets, matches)) if scans else {}
     findings = observation_rows(grouped) if scans else None
-    snapshot = target_snapshot(ctx, source_key, common["collector"], assets, findings, sorted(scans))
+    snapshot = target_snapshot(ctx, source_key, common["collector"], assets, findings, sorted(scans), errors)
     if grouped:
         record_findings(db, org, snapshot, grouped, findings)
-    summary = result_for(snapshot, errors)
+    summary = result_for(ctx, snapshot)
     db.add(ImportJob(organisation_id=org, job_id=ctx.job.id, scope_id=ctx.job.scope_id, data_source_id=source.id,
                      summary=summary))
     check_cancel(ctx)
@@ -286,7 +288,7 @@ def refresh_vulnerabilities(ctx):
 def _refresh_vulnerabilities(ctx):
     previous = completed_snapshot(ctx)
     if previous:
-        return result_for(previous)
+        return result_for(ctx, previous)
     ctx.progress(0.05, "Preparing software component inventory")
     db, org = ctx.db, ctx.organisation_id
     assets = [asset for asset in asset_list(ctx) if asset.purl]
@@ -306,7 +308,7 @@ def _refresh_vulnerabilities(ctx):
     ctx.progress(0.8, "Recording scoped findings and advisory evidence")
     lock_org(db, org)
     if previous := completed_snapshot(ctx):
-        return result_for(previous)
+        return result_for(ctx, previous)
     grouped = gather(db, pairs)
     observations = observation_rows(grouped)
     key = f"osv:{ctx.params.get('asset_id') or 'inventory'}"
@@ -319,11 +321,12 @@ def _refresh_vulnerabilities(ctx):
         if assessed_count and not failed:
             source.last_success_at = source.last_attempt_at
         source.detail = None
-    snapshot = target_snapshot(ctx, key, "osv", assets, observations, ["osv"])
+    errors = {"osv": "Some package lookups failed"} if failed else {}
+    snapshot = target_snapshot(ctx, key, "osv", assets, observations, ["osv"] if assessed_count else [], errors)
     record_findings(db, org, snapshot, grouped, observations)
+    result = result_for(ctx, snapshot)
     check_cancel(ctx)
     db.commit()
-    result = result_for(snapshot, {"osv": "Some package lookups failed"} if failed else None)
     return {**result, "packages_assessed": assessed_count, "packages_unassessed": len(unique) - assessed_count}
 
 
