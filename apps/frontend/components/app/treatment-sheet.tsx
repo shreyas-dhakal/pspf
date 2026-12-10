@@ -1,10 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { z } from "zod";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Paperclip, Upload } from "lucide-react";
+import { Paperclip, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,21 +9,32 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/app/field";
-import { EmptyState, QueryBoundary } from "@/components/app/states";
+import { EmptyState } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/badges";
 import { KeyValues } from "@/components/app/key-values";
 import { api, hasRole, type Row } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useOrgMutation, useOrgQuery } from "@/lib/hooks";
-import { fmtDate, label, asArray } from "@/lib/format";
+import { fmtDate, fmtDateTime, label, asArray } from "@/lib/format";
+import { isUuid, parseIds } from "@/lib/ids";
 
-const num = z.preprocess((v) => (v === "" || v === null || v === undefined || Number.isNaN(v) ? undefined : Number(v)), z.number().min(0, "Must be 0 or more").optional());
-const estimateSchema = z.object({ effort_low: num, effort_expected: num, effort_high: num, cost_low: num, cost_high: num, owner: z.string().optional(), due_date: z.string().optional() })
-  .refine((v) => v.effort_low === undefined || v.effort_expected === undefined || v.effort_low <= v.effort_expected, { path: ["effort_expected"], message: "Expected effort must be ≥ low" })
-  .refine((v) => v.effort_expected === undefined || v.effort_high === undefined || v.effort_expected <= v.effort_high, { path: ["effort_high"], message: "High effort must be ≥ expected" })
-  .refine((v) => v.cost_low === undefined || v.cost_high === undefined || v.cost_low <= v.cost_high, { path: ["cost_high"], message: "High cost must be ≥ low" });
-type EstimateValues = z.input<typeof estimateSchema>;
+type Obj = Record<string, unknown>;
+
+/** Owner selection: the API requires a user id that is a member of the organisation. */
+function OwnerInput({ id, value, onChange, disabled }: { id: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const { me } = useAuth();
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-2">
+        <Input id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder="User ID (UUID)" aria-invalid={!!value && !isUuid(value)} />
+        {me && <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onChange(me.id)}>Me</Button>}
+      </div>
+      {value && !isUuid(value) && <p role="alert" className="text-xs text-destructive">Enter a valid user ID.</p>}
+    </div>
+  );
+}
 
 export function TreatmentSheet({ row, onClose }: { row: Row | null; onClose: () => void }) {
   const { org } = useAuth();
@@ -34,33 +42,55 @@ export function TreatmentSheet({ row, onClose }: { row: Row | null; onClose: () 
   const canApprove = hasRole(org?.role, "approver");
   const detail = useOrgQuery<Row>(["treatment", row?.id], row ? `/treatments/${row.id}` : null);
   const d = (detail.data ?? row ?? {}) as Row;
-  const [justification, setJustification] = React.useState("");
+  const details = (d.details ?? {}) as Obj;
+  const actions = asArray<Row>(d.actions);
+  const approvals = asArray<Row>(d.approvals);
+  const editable = d.status === "proposed" || d.status === "rejected";
 
+  /* ---- decision ---- */
+  const [comment, setComment] = React.useState("");
+  const [expires, setExpires] = React.useState("");
   const decide = useOrgMutation(
-    (status: "approved" | "rejected") => api(`/treatments/${row!.id}`, { method: "PATCH", body: { status, justification } }),
-    { invalidate: [["treatments"], ["treatment"]], success: "Decision recorded", onSuccess: () => setJustification("") },
-  );
-  const progress = useOrgMutation(
-    (status: string) => api(`/treatments/${row!.id}`, { method: "PATCH", body: { status } }),
-    { invalidate: [["treatments"], ["treatment"]], success: "Status updated" },
+    (decision: "approved" | "rejected" | "requested") => api(`/treatments/${row!.id}/review`, { body: { decision, comment, expires_on: expires || null } }),
+    { invalidate: [["treatments"], ["treatment"]], success: "Decision recorded", onSuccess: () => { setComment(""); setExpires(""); } },
   );
 
-  const form = useForm<EstimateValues>({ resolver: zodResolver(estimateSchema) as never });
+  /* ---- estimates / owner ---- */
+  const [f, setF] = React.useState<Record<string, string>>({});
   React.useEffect(() => {
-    form.reset({
-      effort_low: (d.effort_low as number) ?? undefined, effort_expected: (d.effort_expected as number) ?? undefined, effort_high: (d.effort_high as number) ?? undefined,
-      cost_low: (d.cost_low as number) ?? undefined, cost_high: (d.cost_high as number) ?? undefined,
-      owner: String((d.owner_name as string) ?? d.owner_id ?? ""), due_date: (d.due_date as string) ?? "",
+    setF({
+      effort_low: str(d.effort_low), effort_expected: str(d.effort_expected), effort_high: str(d.effort_high),
+      cost_low: str(d.cost_low), cost_expected: str(details.cost_expected), cost_high: str(d.cost_high),
+      duration_weeks: str(details.duration_weeks), expected_risk_reduction: str(d.expected_risk_reduction),
+      expected_remaining_risk: str(details.expected_remaining_risk),
+      owner_id: str(d.owner_id), due_date: str(d.due_date), evidence: asArray<string>(details.estimate_evidence_ids).join(", "),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row?.id, detail.data]);
+  const set = (k: string) => (v: string) => setF((s) => ({ ...s, [k]: v }));
+  const parsed = parseIds(f.evidence ?? "");
+  const estimateKeys = ["effort_low", "effort_expected", "effort_high", "cost_low", "cost_expected", "cost_high", "duration_weeks", "expected_risk_reduction"] as const;
+  const bad = estimateKeys.filter((k) => f[k] && (!Number.isFinite(Number(f[k])) || Number(f[k]) < 0));
+  const ordered = (a: string, b: string, c: string) => { const v = [f[a], f[b], f[c]].filter((x) => x !== "" && x !== undefined).map(Number); return v.every((x, i) => i === 0 || x >= v[i - 1]); };
+  const orderErr = !ordered("effort_low", "effort_expected", "effort_high") ? "Effort must be ordered low ≤ expected ≤ high." : !ordered("cost_low", "cost_expected", "cost_high") ? "Cost must be ordered low ≤ expected ≤ high." : null;
+  const estimatesChanged = estimateKeys.some((k) => (f[k] ?? "") !== str(k in d ? d[k] : details[k])) || (f.expected_remaining_risk ?? "") !== str(details.expected_remaining_risk);
+  const needsEvidence = estimatesChanged && parsed.ids.length === 0;
   const save = useOrgMutation(
-    (v: z.output<typeof estimateSchema>) => api(`/treatments/${row!.id}`, { method: "PATCH", body: { ...v, owner: v.owner || null, due_date: v.due_date || null } }),
-    { invalidate: [["treatments"], ["treatment"]], success: "Estimates saved" },
+    () => {
+      const body: Obj = {};
+      const numKeys = estimateKeys.filter((k) => f[k] !== "" && f[k] !== undefined);
+      if (estimatesChanged) {
+        for (const k of numKeys) body[k] = Number(f[k]);
+        if (f.expected_remaining_risk) body.expected_remaining_risk = f.expected_remaining_risk;
+        body.estimate_evidence_ids = parsed.ids;
+      }
+      if ((f.owner_id ?? "") !== str(d.owner_id)) body.owner_id = f.owner_id || null;
+      if ((f.due_date ?? "") !== str(d.due_date)) body.due_date = f.due_date || null;
+      return api(`/treatments/${row!.id}`, { method: "PATCH", body });
+    },
+    { invalidate: [["treatments"], ["treatment"]], success: "Saved" },
   );
-  const errs = form.formState.errors;
-  const reg = (n: keyof EstimateValues) => form.register(n as never);
-  const actions = useOrgQuery<Row[]>(["treatment", row?.id, "actions"], row ? `/treatments/${row.id}/actions` : null, { select: (r) => asArray<Row>((r as { items?: unknown })?.items ?? r) });
+  const [newAction, setNewAction] = React.useState(false);
 
   return (
     <Sheet open={!!row} onOpenChange={(o) => !o && onClose()}>
@@ -73,62 +103,111 @@ export function TreatmentSheet({ row, onClose }: { row: Row | null; onClose: () 
           <Tabs defaultValue="review">
             <TabsList className="mb-3"><TabsTrigger value="review">Review</TabsTrigger><TabsTrigger value="estimates">Estimates &amp; owner</TabsTrigger><TabsTrigger value="track">Implementation</TabsTrigger></TabsList>
             <TabsContent value="review" className="space-y-4">
-              <KeyValues data={d} fields={[{ key: "justification" }, { key: "generated_by", label: "Generated by", kind: "badge" }, { key: "eliminates_legacy", label: "Eliminates legacy" }, { key: "expected_risk_reduction", label: "Expected risk reduction" }, { key: "details", kind: "json" }]} />
+              <KeyValues data={{ ...d, ...details }} fields={[{ key: "justification" }, { key: "generated_by", label: "Generated by", kind: "badge" }, { key: "eliminates_legacy", label: "Eliminates legacy status" }, { key: "expected_risk_reduction", label: "Expected risk reduction" }, { key: "expected_remaining_risk", label: "Expected remaining risk" }, { key: "prerequisites", kind: "json" }, { key: "verification", kind: "json" }, { key: "rollback", kind: "json" }]} />
               <p className="text-xs text-muted-foreground">Recommendations are advisory. Unavailable estimates are shown as unknown rather than guessed.</p>
+              {approvals.length > 0 && <section><h3 className="mb-1 text-sm font-medium">Decision history</h3><ol className="space-y-2 border-l pl-3">{approvals.map((a) => <li key={String(a.id)} className="text-sm"><div className="flex items-center gap-2"><StatusBadge value={a.decision} /><span className="text-xs text-muted-foreground">{fmtDateTime(a.created_at)}</span></div>{a.comment ? <p className="text-muted-foreground">{String(a.comment)}</p> : null}</li>)}</ol></section>}
               {canApprove ? (
                 <div className="space-y-2 rounded-lg border p-3">
-                  <Label htmlFor="tr-just">Decision justification</Label>
-                  <Textarea id="tr-just" rows={2} value={justification} onChange={(e) => setJustification(e.target.value)} />
-                  <div className="flex gap-2">
-                    <Button size="sm" disabled={!justification.trim() || decide.isPending} onClick={() => decide.mutate("approved")}>Approve</Button>
-                    <Button size="sm" variant="outline" disabled={!justification.trim() || decide.isPending} onClick={() => decide.mutate("rejected")}>Reject</Button>
+                  <Label htmlFor="tr-just">Decision comment *</Label>
+                  <Textarea id="tr-just" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+                  {d.kind === "accept" && <Field id="tr-exp" label="Risk acceptance expiry (required to approve)"><Input id="tr-exp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} /></Field>}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={!comment.trim() || decide.isPending || (d.kind === "accept" && !expires)} onClick={() => decide.mutate("approved")}>Approve</Button>
+                    <Button size="sm" variant="outline" disabled={!comment.trim() || decide.isPending} onClick={() => decide.mutate("rejected")}>Reject</Button>
+                    {d.status === "rejected" && <Button size="sm" variant="ghost" disabled={!comment.trim() || decide.isPending} onClick={() => decide.mutate("requested")}>Re-open for review</Button>}
                   </div>
                 </div>
               ) : <p className="text-xs text-muted-foreground">Approving or rejecting requires the approver role.</p>}
             </TabsContent>
+
             <TabsContent value="estimates">
-              <form className="grid gap-3 sm:grid-cols-2" noValidate onSubmit={form.handleSubmit((v) => save.mutate(estimateSchema.parse(v)))}>
-                {([["effort_low", "Effort low (person-days)"], ["effort_expected", "Effort expected"], ["effort_high", "Effort high"], ["cost_low", "Cost low"], ["cost_high", "Cost high"]] as const).map(([n, l]) => (
-                  <Field key={n} id={`e-${n}`} label={l} error={errs[n]?.message as string | undefined}><Input id={`e-${n}`} type="number" step="any" disabled={!canEdit} {...reg(n)} /></Field>))}
-                <Field id="e-owner" label="Responsible owner" hint="User email or id" error={errs.owner?.message}><Input id="e-owner" disabled={!canEdit} {...reg("owner")} /></Field>
-                <Field id="e-due" label="Due date"><Input id="e-due" type="date" disabled={!canEdit} {...reg("due_date")} /></Field>
-                {canEdit && <div className="sm:col-span-2"><Button type="submit" size="sm" disabled={save.isPending}>Save changes</Button></div>}
+              {!editable && <p className="mb-3 rounded-md bg-muted p-2 text-xs text-muted-foreground">Estimates are locked once a decision is made. Owner and due date can still change.</p>}
+              <form className="grid gap-3 sm:grid-cols-3" noValidate onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+                {([["effort_low", "Effort low (person-days)"], ["effort_expected", "Effort expected"], ["effort_high", "Effort high"], ["cost_low", "Cost low"], ["cost_expected", "Cost expected"], ["cost_high", "Cost high"], ["duration_weeks", "Duration (weeks)"], ["expected_risk_reduction", "Expected risk reduction"]] as const).map(([k, l]) => (
+                  <Field key={k} id={`e-${k}`} label={l} error={bad.includes(k) ? "Must be a number ≥ 0" : undefined}><Input id={`e-${k}`} type="number" step="any" min={0} disabled={!canEdit || !editable} value={f[k] ?? ""} onChange={(e) => set(k)(e.target.value)} /></Field>))}
+                <Field id="e-rem" label="Expected remaining risk" className="sm:col-span-3"><Input id="e-rem" disabled={!canEdit || !editable} value={f.expected_remaining_risk ?? ""} onChange={(e) => set("expected_remaining_risk")(e.target.value)} /></Field>
+                <Field id="e-ev" label="Estimate evidence IDs" hint="Required when estimates change. Comma-separated evidence IDs from the evidence explorer." error={parsed.invalid.length ? `Not valid IDs: ${parsed.invalid.join(", ")}` : needsEvidence ? "Evidence is required to change estimates." : undefined} className="sm:col-span-3"><Input id="e-ev" disabled={!canEdit || !editable} value={f.evidence ?? ""} onChange={(e) => set("evidence")(e.target.value)} /></Field>
+                <Field id="e-owner" label="Responsible owner" className="sm:col-span-2"><OwnerInput id="e-owner" value={f.owner_id ?? ""} onChange={set("owner_id")} disabled={!canEdit} /></Field>
+                <Field id="e-due" label="Due date"><Input id="e-due" type="date" disabled={!canEdit} value={f.due_date ?? ""} onChange={(e) => set("due_date")(e.target.value)} /></Field>
+                {orderErr && <p role="alert" className="text-xs text-destructive sm:col-span-3">{orderErr}</p>}
+                {canEdit && <div className="sm:col-span-3"><Button type="submit" size="sm" disabled={save.isPending || bad.length > 0 || !!orderErr || parsed.invalid.length > 0 || needsEvidence || (!!f.owner_id && !isUuid(f.owner_id))}>Save changes</Button></div>}
               </form>
             </TabsContent>
+
             <TabsContent value="track" className="space-y-3">
-              {canEdit && (
-                <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">Overall status</span>
-                  <Select value={String(d.status ?? "")} onValueChange={(v) => v && progress.mutate(v)}>
-                    <SelectTrigger size="sm" className="w-44" aria-label="Treatment status"><SelectValue>{(v: string) => label(v)}</SelectValue></SelectTrigger>
-                    <SelectContent>{["proposed", "approved", "rejected", "in_progress", "implemented", "verified"].map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
-                  </Select></div>)}
-              <QueryBoundary query={actions} isEmpty={(a) => a.length === 0} empty={<EmptyState title="No implementation actions" description="Actions are created when a treatment is approved and broken into steps." />}>
-                {(rows) => <ul className="space-y-2">{rows.map((a) => <ActionRow key={a.id} action={a} treatmentId={row!.id} canEdit={canEdit} />)}</ul>}
-              </QueryBoundary>
+              {canEdit && (d.status === "approved" || d.status === "in_progress") && d.kind !== "accept" && <Button size="sm" variant="outline" onClick={() => setNewAction(true)}><Plus /> Add action</Button>}
+              {(d.status === "proposed" || d.status === "rejected") && <p className="text-sm text-muted-foreground">Implementation tracking starts once the option is approved.</p>}
+              {actions.length === 0 ? <EmptyState title="No implementation actions" description="Add actions after approval, assign owners and due dates, then verify each with evidence." /> : (
+                <ul className="space-y-2">{actions.map((a) => <ActionRow key={String(a.id)} action={a} treatmentId={row!.id} canEdit={canEdit} />)}</ul>)}
             </TabsContent>
           </Tabs>
         </div>
+        {row && <NewActionDialog open={newAction} onOpenChange={setNewAction} treatmentId={row.id} />}
       </SheetContent>
     </Sheet>
   );
 }
 
+const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+function NewActionDialog({ open, onOpenChange, treatmentId }: { open: boolean; onOpenChange: (o: boolean) => void; treatmentId: string }) {
+  const [description, setDescription] = React.useState("");
+  const [owner, setOwner] = React.useState("");
+  const [due, setDue] = React.useState("");
+  const m = useOrgMutation(() => api(`/treatments/${treatmentId}/actions`, { body: { description, owner_id: owner || null, due_date: due || null } }), { invalidate: [["treatment"], ["treatments"]], success: "Action added", onSuccess: () => { onOpenChange(false); setDescription(""); setOwner(""); setDue(""); } });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent><DialogHeader><DialogTitle>Add implementation action</DialogTitle><DialogDescription>Owners must be members of this organisation.</DialogDescription></DialogHeader>
+        <div className="space-y-3">
+          <Field id="na-d" label="Description *"><Textarea id="na-d" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+          <Field id="na-o" label="Responsible owner"><OwnerInput id="na-o" value={owner} onChange={setOwner} /></Field>
+          <Field id="na-due" label="Due date"><Input id="na-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+        </div>
+        <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button disabled={!description.trim() || (!!owner && !isUuid(owner)) || m.isPending} onClick={() => m.mutate()}>Add</Button></DialogFooter></DialogContent>
+    </Dialog>
+  );
+}
+
 function ActionRow({ action, treatmentId, canEdit }: { action: Row; treatmentId: string; canEdit: boolean }) {
-  const upd = useOrgMutation((status: string) => api(`/treatments/${treatmentId}/actions/${action.id}`, { method: "PATCH", body: { status } }), { invalidate: [["treatment"]], success: "Action updated" });
-  const up = useOrgMutation((file: File) => { const form = new FormData(); form.append("file", file); return api(`/treatments/${treatmentId}/actions/${action.id}/evidence`, { form }); }, { invalidate: [["treatment"], ["evidence"]], success: "Verification evidence attached" });
+  const [verify, setVerify] = React.useState(false);
+  const upd = useOrgMutation((status: string) => api(`/treatments/${treatmentId}/actions/${action.id}`, { method: "PATCH", body: { status } }), { invalidate: [["treatment"], ["treatments"]], success: "Action updated" });
   return (
     <li className="space-y-2 rounded-lg border p-3 text-sm">
       <div className="flex items-start justify-between gap-2"><span>{String(action.description)}</span><StatusBadge value={action.status} /></div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>Due {fmtDate(action.due_date)}</span>{action.verification_evidence_id ? <span className="flex items-center gap-1"><Paperclip className="size-3" /> verification attached</span> : <span>No verification evidence</span>}</div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>Due {fmtDate(action.due_date)}</span><span>Owner {action.owner_id ? String(action.owner_id).slice(0, 8) : "unassigned"}</span>{action.verification_evidence_id ? <span className="flex items-center gap-1"><Paperclip className="size-3" /> verified with evidence {String(action.verification_evidence_id).slice(0, 8)}</span> : <span>No verification evidence</span>}</div>
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={String(action.status ?? "")} onValueChange={(v) => v && upd.mutate(v)}>
+          <Select value={String(action.status ?? "")} onValueChange={(v) => { if (!v) return; if (v === "verified") setVerify(true); else upd.mutate(v); }}>
             <SelectTrigger size="sm" className="w-36" aria-label="Action status"><SelectValue>{(v: string) => label(v)}</SelectValue></SelectTrigger>
-            <SelectContent>{["todo", "in_progress", "blocked", "done"].map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
+            <SelectContent>{["todo", "in_progress", "implemented", "verified"].map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
           </Select>
-          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"><Upload className="size-3" /> Attach evidence
-            <input type="file" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) up.mutate(f); e.target.value = ""; }} /></label>
         </div>)}
+      <VerifyDialog open={verify} onOpenChange={setVerify} treatmentId={treatmentId} actionId={String(action.id)} />
     </li>
+  );
+}
+
+/** Verification needs evidence: upload a new file (creates an evidence record) or reference an existing record. */
+function VerifyDialog({ open, onOpenChange, treatmentId, actionId }: { open: boolean; onOpenChange: (o: boolean) => void; treatmentId: string; actionId: string }) {
+  const [file, setFile] = React.useState<File | null>(null);
+  const [evId, setEvId] = React.useState("");
+  const m = useOrgMutation(
+    async () => {
+      let id = evId.trim();
+      if (!id && file) { const f = new FormData(); f.append("file", file); f.append("title", `Verification: ${file.name}`); const ev = await api<{ id: string }>("/evidence", { form: f }); id = ev.id; }
+      return api(`/treatments/${treatmentId}/actions/${actionId}`, { method: "PATCH", body: { status: "verified", verification_evidence_id: id } });
+    },
+    { invalidate: [["treatment"], ["treatments"], ["evidence"]], success: "Action verified", onSuccess: () => onOpenChange(false) },
+  );
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent><DialogHeader><DialogTitle>Verify with evidence</DialogTitle><DialogDescription>An action cannot be marked verified without evidence.</DialogDescription></DialogHeader>
+        <div className="space-y-3">
+          <Field id="vf-file" label="Upload verification evidence"><Input id="vf-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
+          <p className="text-center text-xs text-muted-foreground">or</p>
+          <Field id="vf-id" label="Existing evidence ID" error={evId && !isUuid(evId) ? "Enter a valid evidence ID" : undefined}><Input id="vf-id" value={evId} onChange={(e) => setEvId(e.target.value)} /></Field>
+        </div>
+        <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button disabled={m.isPending || (!file && !isUuid(evId)) || (!!evId && !isUuid(evId))} onClick={() => m.mutate()}>Mark verified</Button></DialogFooter></DialogContent>
+    </Dialog>
   );
 }

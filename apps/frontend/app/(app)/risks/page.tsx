@@ -96,6 +96,10 @@ export default function RiskRegisterPage() {
 }
 
 function RiskSheet({ row, onClose }: { row: Row | null; onClose: () => void }) {
+  const { org } = useAuth();
+  const [genJob, setGenJob] = React.useState<string | null>(null);
+  React.useEffect(() => setGenJob(null), [row?.id]);
+  const gen = useOrgMutation(() => api<{ job_id: string }>("/treatments/generate", { body: { scenario_id: row!.id } }), { invalidate: [["treatments"]], onSuccess: (r) => setGenJob(r.job_id) });
   const q = useOrgQuery<Row>(["risk", row?.id], row ? `/risks/${row.id}` : null);
   const d = (q.data ?? row ?? {}) as Row;
   const assessment = (d.current_assessment ?? d.assessment ?? d) as Record<string, unknown>;
@@ -128,7 +132,12 @@ function RiskSheet({ row, onClose }: { row: Row | null; onClose: () => void }) {
                   <section><h3 className="mb-1 text-sm font-medium">Explanation</h3><pre className="whitespace-pre-wrap rounded bg-muted p-2 text-xs">{typeof assessment.explanation === "string" ? assessment.explanation : JSON.stringify(assessment.explanation, null, 2)}</pre></section>)}
                 {asArray<string>(d.affected_asset_ids).length > 0 && (
                   <section><h3 className="mb-1 text-sm font-medium">Affected assets</h3><div className="flex flex-wrap gap-2">{asArray<string>(d.affected_asset_ids).map((a) => <Link key={a} href={`/assets/${a}`} className="font-mono text-xs underline">{a.slice(0, 8)}</Link>)}</div></section>)}
-                <Button variant="outline" size="sm" render={<Link href={`/evidence?target_type=risk_scenario&target_id=${d.id}`} />}>View linked evidence</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" render={<Link href={`/evidence?target_type=risk_scenario&target_id=${d.id}`} />}>View linked evidence</Button>
+                  {hasRole(org?.role, "analyst") && <Button size="sm" onClick={() => gen.mutate()} disabled={gen.isPending}>Generate treatment options</Button>}
+                </div>
+                {genJob && <JobProgress jobId={genJob} title="Treatment generation" />}
+                {genJob && <Link href="/treatments" className="text-sm underline">Open treatment plans</Link>}
               </>
             )}
           </QueryBoundary>
