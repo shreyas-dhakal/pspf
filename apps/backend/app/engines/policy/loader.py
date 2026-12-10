@@ -8,7 +8,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import text, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -118,6 +118,8 @@ def ensure_seeded(db: Session) -> None:
     global _seeded
     if _seeded:
         return
+    # Serialise concurrent first-requests (and multiple workers) so seeding never races on unique keys.
+    db.execute(text("SELECT pg_advisory_xact_lock(727002)"))
     seed_all(db)
     db.commit()
     _seeded = True
