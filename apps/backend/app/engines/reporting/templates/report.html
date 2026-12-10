@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ report.title }}</title>
+<style>
+    @page {
+        size: A4;
+        margin: 18mm 17mm 19mm;
+        @bottom-right { content: counter(page) " / " counter(pages); color: #41536a; font-size: 9pt; }
+    }
+    body { font: 10pt/1.45 sans-serif; color: #16283d; }
+    h1 { font-size: 25pt; line-height: 1.12; margin: 0 0 14pt; }
+    h2 { font-size: 15pt; border-bottom: 1px solid #9fb0bd; margin-top: 22pt; break-after: avoid; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 7pt; }
+    tr { border-bottom: 1px solid #d8dfeb; }
+    th, td { padding: 4pt 5pt; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    th { width: 26%; background: #eef3f7; font-weight: 600; }
+    p { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .records + .records { border-top: 2px solid #8299a9; }
+</style>
+</head>
+<body>
+<h1>{{ report.title }}</h1>
+<table aria-label="Report metadata">
+  {% for field, value in report.header.items() %}
+  <tr><th scope="row">{{ field | replace("_", " ") | title }}</th><td>{{ value | display }}</td></tr>
+  {% endfor %}
+</table>
+{% for section in report.sections %}
+<section>
+  <h2>{{ section.title }}</h2>
+  {% if section.narrative %}<p>{{ section.narrative }}</p>{% endif %}
+  {% for row in section.rows %}
+  <table class="records" aria-label="{{ section.title }}, record {{ loop.index }}">
+    {% for field, value in row.items() %}
+    <tr><th scope="row">{{ field | replace("_", " ") | title }}</th><td>{{ value | display }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+    {% if not section.narrative %}<p>No records available for this section.</p>{% endif %}
+  {% endfor %}
+</section>
+{% endfor %}
+</body>
+</html>
+
