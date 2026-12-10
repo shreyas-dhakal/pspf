@@ -130,7 +130,7 @@
           "collector": "inventory_present"
         },
         {
-          "key": "legacy_classification_run",
+          "key": "legacy_class_run",
           "description": "Legacy classifications have been computed for inventoried assets",
           "source": "platform",
           "origin": "product-defined evidence expectation (not stated in the Direction)",
@@ -144,14 +144,14 @@
           "collector": "exposure_recorded"
         },
         {
-          "key": "on_behalf_systems_recorded",
+          "key": "on_behalf_recorded",
           "description": "Systems managed on behalf of government entities are recorded (informational; zero may be legitimate)",
           "source": "platform",
           "origin": "product-defined evidence expectation (not stated in the Direction)",
           "collector": "on_behalf_recorded"
         },
         {
-          "key": "stocktake_scope_depth_statement",
+          "key": "scope_depth_statement",
           "description": "Documented statement of the depth and scope of the stocktake chosen by the entity",
           "source": "manual",
           "origin": "product-defined evidence expectation (not stated in the Direction)"
@@ -248,7 +248,7 @@
           "collector": "reduction_target"
         },
         {
-          "key": "risk_tolerance_alignment",
+          "key": "risk_tolerance_align",
           "description": "Evidence the target is commensurate with the entity's risk tolerance and appetite",
           "source": "manual",
           "origin": "product-defined evidence expectation (not stated in the Direction)"
@@ -280,7 +280,7 @@
           "collector": "prioritisation"
         },
         {
-          "key": "prioritisation_methodology_doc",
+          "key": "prioritisation_doc",
           "description": "Documented prioritisation decision methodology",
           "source": "manual",
           "origin": "product-defined evidence expectation (not stated in the Direction)"
@@ -331,14 +331,14 @@
       },
       "required_evidence": [
         {
-          "key": "rationalisation_candidates",
+          "key": "rationalisation_found",
           "description": "Rationalisation opportunities have been identified/assessed",
           "source": "platform",
           "origin": "product-defined evidence expectation (not stated in the Direction)",
           "collector": "rationalisation"
         },
         {
-          "key": "rationalisation_procedure_doc",
+          "key": "rationalise_proc_doc",
           "description": "Documented rationalisation assessment procedure",
           "source": "manual",
           "origin": "product-defined evidence expectation (not stated in the Direction)"
@@ -363,7 +363,7 @@
       },
       "required_evidence": [
         {
-          "key": "report_to_home_affairs_record",
+          "key": "home_affairs_report_rec",
           "description": "Organisation-supplied record that completion was reported and the plan copy provided to the Department of Home Affairs (the platform never submits anything to government)",
           "source": "manual",
           "origin": "product-defined evidence expectation (not stated in the Direction)"
@@ -441,7 +441,7 @@
           "collector": "sogs_scope_inventory"
         },
         {
-          "key": "sogs_stocktake_report_record",
+          "key": "sogs_report_record",
           "description": "Organisation-supplied record that completion of the SoGS stocktake was reported",
           "source": "manual",
           "origin": "product-defined evidence expectation (not stated in the Direction)"
