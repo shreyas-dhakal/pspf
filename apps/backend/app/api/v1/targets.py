@@ -126,4 +126,3 @@ def feasibility(target_id: UUID, body: Constraints, ctx: OrgContext = Depends(re
     row = get_target(db, ctx.organisation_id, target_id)
     return enqueue_optimisation(Optimise(name=f"Feasibility: {row.kind}", scope_id=row.scope_id,
                                          constraints=body, target_ids={row.id}), ctx, db)
-

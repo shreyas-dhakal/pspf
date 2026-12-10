@@ -130,4 +130,3 @@ def recorded_reductions(db, org, scope_id, kind, cohort):
                 and edge["rel_type"] == "REPLACES" and edge["provenance"] == "confirmed"
                 and graph.nodes[source].get("status") == "active"}
     return retired if kind == "redundant_technology" else set()
-

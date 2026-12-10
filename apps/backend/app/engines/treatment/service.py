@@ -238,4 +238,3 @@ def run_generate(ctx):
     except Exception:
         db.rollback()
         raise
-

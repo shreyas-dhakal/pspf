@@ -104,4 +104,3 @@ def review(row_id: UUID, body: Review, ctx: OrgContext = Depends(require_org("an
 def reject(row_id: UUID, justification: str = Query(min_length=1, max_length=4000),
            ctx: OrgContext = Depends(require_org("analyst")), db: Session = Depends(get_db)):
     return review(row_id, Review(decision="rejected", justification=justification), ctx, db)
-

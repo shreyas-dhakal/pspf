@@ -214,4 +214,3 @@ def run_candidates(ctx):
     except Exception:
         db.rollback()
         raise
-

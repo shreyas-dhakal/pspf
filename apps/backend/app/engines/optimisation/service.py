@@ -209,4 +209,3 @@ def run_optimise(ctx):
     except Exception:
         db.rollback()
         raise
-

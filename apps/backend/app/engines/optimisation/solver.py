@@ -229,4 +229,3 @@ def solve(projects, config: Constraints, *, goals=()):
         "legacy_asset_ids": sorted(set().union(*(p.legacy_assets for p in selected))),
         "unresolved_constraints": [], "unavailable_projects": unresolved, "forecast": forecast,
     }
-

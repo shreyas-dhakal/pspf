@@ -48,4 +48,3 @@ def render_exports(content):
         "csv": csv_file.getvalue().encode("utf-8-sig"),
         "json": json.dumps(content, ensure_ascii=False, indent=2).encode("utf-8"),
     }
-

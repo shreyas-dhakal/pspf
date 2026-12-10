@@ -21,4 +21,3 @@ def test_replacement_and_retirement_need_evidence():
         lifecycle_state="eol", exposed="unknown", fixed_versions=[], evidence_flags={"retirement_validated"},
         has_dependents=True,
     )
-

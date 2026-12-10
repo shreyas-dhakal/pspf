@@ -340,4 +340,3 @@ def upload_verification(option_id: UUID, action_id: UUID, file: UploadFile,
         action.verification_evidence_id = evidence.id
     db.commit()
     return row_data(action)
-

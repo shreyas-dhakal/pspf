@@ -203,4 +203,3 @@ def mapped_relationships(body):
                                      rel_type=relation), provenance, detail)
         else:
             yield None, provenance, {"source": source, "target": target, "relation": relation}
-

@@ -41,4 +41,3 @@ def test_pgvector_candidates_read_linked_same_model_embeddings():
         pairs, status = semantic_pairs(db, org, keys)
         assert status.startswith("compared")
         assert pairs == {tuple(sorted(keys[:2])): 1.0}
-

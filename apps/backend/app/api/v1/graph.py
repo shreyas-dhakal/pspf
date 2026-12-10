@@ -77,4 +77,3 @@ def node_view(node_id: UUID, view: Literal[
             "affected_systems": sorted(n for n in nodes - {node} if graph.nodes[n].get("asset_type")),
             "affected_business_processes": sorted(n for n in nodes if graph.nodes[n]["kind"] == "business_process"),
             "affected_capabilities": sorted(n for n in nodes if graph.nodes[n]["kind"] == "business_capability")}
-

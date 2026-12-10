@@ -202,4 +202,3 @@ def payload(graph):
         "edges": [{"id": key, "source": source, "target": target, **data, "data": data}
                   for source, target, key, data in sorted(graph.edges(keys=True, data=True))],
     }
-

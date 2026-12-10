@@ -240,4 +240,3 @@ def download(report_id: UUID, format: Literal["pdf", "csv", "json"], ctx: OrgCon
     if not path.is_file():
         raise HTTPException(404, "Report export file not found")
     return FileResponse(path, filename=f"{row.report_type}-v{row.version}.{format}", media_type=FORMATS[format])
-

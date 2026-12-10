@@ -14,4 +14,3 @@ def test_cycles_impact_and_ordering():
     assert ordering(deps)["groups"].index(["runtime"]) < ordering(deps)["groups"].index(["application"])
     graph.add_edge("runtime", "database", rel_type="DEPENDS_ON")
     assert ["database", "runtime"] in components(dependency_graph(graph), cycles_only=True)
-

@@ -59,4 +59,3 @@ def applicable_options(*, lifecycle_state, exposed, fixed_versions, evidence_fla
     if has_dependents:
         kinds.discard("retire")
     return kinds
-

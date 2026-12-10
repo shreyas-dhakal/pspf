@@ -203,4 +203,3 @@ def recalculate(roadmap_id: UUID, body: Constraints, ctx: OrgContext = Depends(r
     request = Optimise(name=row.name, scope_id=row.scope_id, constraints=body,
                        target_ids=row.constraints.get("target_ids", []))
     return enqueue_optimisation(request, ctx, db)
-

@@ -174,4 +174,3 @@ def test_all_report_types_have_metadata(client):
                     "approval_status", "data_freshness", "evidence_references",
                     "assumptions_and_unknowns"} <= content["header"].keys()
             assert content["sections"]
-

@@ -18,4 +18,3 @@ def test_pdf_contains_real_report_content():
     assert "Test agency" in page
     assert b"Records system" in exports["csv"]
     assert b"Records system" in exports["json"]
-

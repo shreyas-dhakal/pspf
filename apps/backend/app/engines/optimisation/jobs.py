@@ -13,4 +13,3 @@ register("rationalisation.generate")(run_candidates)
 register("roadmap.optimise")(run_optimise)
 register("report.generate")(run_report)
 register("report.export")(run_export)
-

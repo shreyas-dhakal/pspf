@@ -43,4 +43,3 @@ def test_maintenance_windows_and_team_capacity_limit_the_schedule():
     assert result["selected_ids"] == ["b"]
     assert result["schedule"][0]["start_week"] == 1
     assert result["forecast"][-1] == {"week": 2, "risk_reduction": 5, "legacy_reduction": 0}
-

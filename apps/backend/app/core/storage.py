@@ -28,4 +28,3 @@ def put_bytes(namespace: str, org_id: UUID, key: str, data: bytes) -> str:
         finally:
             temp_path.unlink(missing_ok=True)
     return key
-

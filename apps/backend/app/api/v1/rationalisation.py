@@ -93,4 +93,3 @@ def review(candidate_id: UUID, body: Review, ctx: OrgContext = Depends(require_o
     row.review_status = body.decision
     db.commit()
     return row_data(row)
-

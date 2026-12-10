@@ -45,4 +45,3 @@ def test_compose_yaml_keeps_network_membership_separate_from_communication():
         node_map={"web": uuid4(), "db": uuid4(), "private": uuid4()},
     )
     assert [edge.rel_type for edge, _, _ in mapped_relationships(payload)] == ["DEPENDS_ON", "DEPLOYED_ON"]
-

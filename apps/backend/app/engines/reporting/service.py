@@ -347,4 +347,3 @@ def run_export(ctx):
     except Exception:
         db.rollback()
         raise
-
