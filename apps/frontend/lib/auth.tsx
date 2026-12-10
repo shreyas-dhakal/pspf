@@ -43,7 +43,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     // Hydrate the persisted session once on the client.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setToken(credentials.token);
     setOrgId(credentials.orgId);
     setScopeId(readScope());
@@ -85,7 +84,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (org && credentials.orgId !== org.id) {
       credentials.orgId = org.id;
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setOrgId(org.id);
     }
   }, [org]);

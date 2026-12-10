@@ -146,3 +146,7 @@
     @apply font-sans;
   }
 }
+/* React Flow chrome follows the app theme */
+.react-flow { --xy-background-color: var(--background); --xy-edge-stroke-default: var(--muted-foreground); --xy-edge-label-color-default: var(--muted-foreground); --xy-edge-label-background-color-default: var(--background); --xy-controls-button-background-color-default: var(--card); --xy-controls-button-color-default: var(--foreground); --xy-controls-button-border-color-default: var(--border); --xy-minimap-background-color-default: var(--card); --xy-node-border-default: 1px solid var(--border); --xy-node-color-default: var(--foreground); --xy-node-background-color-default: var(--card); --xy-attribution-background-color-default: transparent; }
+.react-flow__edge-textbg { fill: var(--background); }
+.react-flow__edge-text { fill: var(--muted-foreground); }
