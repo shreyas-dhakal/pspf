@@ -194,7 +194,7 @@ function VerifyDialog({ open, onOpenChange, treatmentId, actionId }: { open: boo
   const m = useOrgMutation(
     async () => {
       let id = evId.trim();
-      if (!id && file) { const f = new FormData(); f.append("file", file); f.append("title", `Verification: ${file.name}`); const ev = await api<{ id: string }>("/evidence", { form: f }); id = ev.id; }
+      if (!id && file) { const f = new FormData(); f.append("file", file); f.append("title", `Verification: ${file.name}`); f.append("target_type", "treatment"); f.append("target_id", treatmentId); const ev = await api<{ id: string }>("/evidence/manual", { form: f }); id = ev.id; }
       return api(`/treatments/${treatmentId}/actions/${actionId}`, { method: "PATCH", body: { status: "verified", verification_evidence_id: id } });
     },
     { invalidate: [["treatment"], ["treatments"], ["evidence"]], success: "Action verified", onSuccess: () => onOpenChange(false) },

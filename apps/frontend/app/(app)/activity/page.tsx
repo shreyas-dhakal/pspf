@@ -25,7 +25,7 @@ const NOTIF_COLUMNS: ColumnSpec[] = [
 export default function ActivityPage() {
   const { org } = useAuth();
   const [open, setOpen] = React.useState<Row | null>(null);
-  const markRead = useOrgMutation(() => api("/notifications/read", { method: "POST" }), { invalidate: [["notifications"]], success: "Marked as read" });
+  const markRead = useOrgMutation(() => api("/notifications/read-all", { method: "POST" }), { invalidate: [["notifications"]], success: "Marked as read" });
   return (
     <>
       <PageHeader title="Activity" description="Background jobs (imports, scans, syncs, optimisation, reports) and system notifications." />

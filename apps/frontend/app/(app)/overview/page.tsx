@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { PageHeader } from "@/components/app/page-header";
@@ -45,7 +45,7 @@ export default function OverviewPage() {
   const q = { scope_id: scope?.id };
   const assets = useOrgQuery<number | undefined>(["ov", "assets"], "/assets", { query: { ...q, page_size: 1 }, select: (r) => (r as { total?: number })?.total ?? (Array.isArray(r) ? r.length : undefined) });
   const legacy = useOrgQuery<Obj>(["ov", "legacy"], "/legacy/summary", { query: q });
-  const risks = useOrgQuery<Obj>(["ov", "risks"], "/risks/summary", { query: q });
+  const risks = useOrgQuery<Obj>(["ov", "risks"], "/assessments/overview");
   const deadlines = useOrgQuery<Row[]>(["ov", "deadlines"], "/lifecycle/upcoming", { query: { ...q, page_size: 8 }, select: asList });
   const targets = useOrgQuery<Row[]>(["ov", "targets"], "/targets", { query: { ...q, page_size: 6 }, select: asList });
   const policy = useOrgQuery<Obj>(["ov", "policy"], "/policies/coverage", { query: q });
@@ -56,8 +56,8 @@ export default function OverviewPage() {
   const byState = (L?.by_state ?? L?.counts ?? L) as Obj | undefined;
   const legacyBars = LEGACY_STATES.filter((s) => typeof byState?.[s] === "number").map((s) => ({ name: label(s), value: byState![s] as number, state: s }));
   const R = risks.data;
-  const trend = asArray<Obj>(R?.trend ?? R?.history);
-  const trendKeys = trend.length ? Object.keys(trend[0]).filter((k) => typeof trend[0][k] === "number") : [];
+  const ratingSrc = (R?.current_residual_ratings ?? {}) as Record<string, number>;
+  const ratingBars = Object.entries(ratingSrc).filter(([, v]) => typeof v === "number").map(([key, value]) => ({ key, name: label(key), value }));
   const polSrc = (policy.data?.by_status ?? policy.data) as Obj | undefined;
   const policyBars = REQUIREMENT_STATUS.filter((s) => typeof polSrc?.[s] === "number").map((s) => ({ name: label(s), value: polSrc![s] as number }));
   const covered = num(L, "coverage.assessed", "assessed", "classified");
@@ -73,14 +73,16 @@ export default function OverviewPage() {
         <Tile title="Potential legacy" value={num(byState, "potential_legacy")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
         <Tile title="Unsupported technology" value={num(L, "unsupported", "unsupported_count")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
         <Tile title="Public-facing legacy" value={num(L, "public_facing", "public_facing_legacy")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
-        <Tile title="Critical cybersecurity risks" value={num(R, "by_rating.critical", "critical")} href="/risks" loading={risks.isLoading} error={risks.error} />
+        <Tile title="Critical risks (residual)" value={num(R, "current_residual_ratings.critical")} href="/risks" loading={risks.isLoading} error={risks.error} />
       </div>
 
       <div className="mb-5 grid gap-4 lg:grid-cols-2">
-        <Panel title="Risk trend">
-          {risks.isLoading ? <LoadingBlock className="h-56" /> : risks.error ? <ErrorState error={risks.error} onRetry={() => risks.refetch()} /> : trend.length < 2 ? <EmptyState title="Not enough history for a trend" description="A trend appears after at least two assessment runs. Recalculate the risk register after new scans." action={{ label: "Open risk register", href: "/risks" }} /> : (
-            <div className="h-56" role="img" aria-label="Risk trend over time"><ResponsiveContainer width="100%" height="100%"><LineChart data={trend}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey={Object.keys(trend[0]).find((k) => /date|period|at|month/i.test(k)) ?? Object.keys(trend[0])[0]} tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} /><Tooltip /><Legend />
-              {trendKeys.map((k, i) => <Line key={k} dataKey={k} name={label(k)} type="monotone" dot={false} strokeWidth={2} stroke={k === "critical" ? "var(--risk-critical)" : k === "high" ? "var(--risk-high)" : `var(--chart-${(i % 5) + 1})`} />)}</LineChart></ResponsiveContainer></div>)}
+        <Panel title="Residual risk distribution">
+          {risks.isLoading ? <LoadingBlock className="h-56" /> : risks.error ? <ErrorState error={risks.error} onRetry={() => risks.refetch()} /> : ratingBars.length === 0 ? <EmptyState title="No assessed risks" description="Risk scenarios are generated from findings, lifecycle state and confirmed business context." action={{ label: "Open risk register", href: "/risks" }} /> : (
+            <>
+              <div className="h-48" role="img" aria-label="Current residual risk ratings"><ResponsiveContainer width="100%" height="100%"><BarChart data={ratingBars}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} /><Tooltip /><Bar dataKey="value" name="Risks" radius={2}>{ratingBars.map((b) => <Cell key={b.key} fill={b.key === "critical" ? "var(--risk-critical)" : b.key === "high" ? "var(--risk-high)" : b.key === "medium" ? "var(--risk-medium)" : b.key === "low" ? "var(--risk-low)" : "var(--chart-3)"} />)}</Bar></BarChart></ResponsiveContainer></div>
+              <p className="mt-2 text-xs text-muted-foreground">{fmtNum(num(R, "risk_scenarios"))} scenarios · {fmtNum(num(R, "unreviewed_scenarios"))} unreviewed · {fmtNum(num(R, "escalated"))} escalated · {fmtNum(num(R, "open_missing_information"))} open information gaps. A time trend needs repeated assessment runs and is not yet exposed by the API.</p>
+            </>)}
         </Panel>
         <Panel title="Legacy classification">
           {legacy.isLoading ? <LoadingBlock className="h-56" /> : legacy.error ? <ErrorState error={legacy.error} onRetry={() => legacy.refetch()} /> : legacyBars.length === 0 || legacyBars.every((b) => b.value === 0) ? <EmptyState title="No classified assets" description="Import an inventory to discover assets; classification follows lifecycle resolution." action={{ label: "Import inventory", href: "/inventory/import" }} /> : (

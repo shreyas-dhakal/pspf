@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,76 +16,70 @@ import { api, hasRole, type Row } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useOrgMutation, useOrgQuery } from "@/lib/hooks";
 import { REQUIREMENT_STATUS } from "@/lib/enums";
-import { asArray, fmtDate, fmtDateTime, label, str } from "@/lib/format";
+import { asArray, fmtDate, fmtDateTime, label } from "@/lib/format";
+import { isUuid } from "@/lib/ids";
 import { cn } from "@/lib/utils";
 
-interface Req extends Row { parent_id?: string | null; requirement_key?: string; text?: string; obligation_type?: string; status?: string; current_assessment?: { status?: string } }
-interface TreeNode { req: Req; children: TreeNode[] }
+interface Req extends Row { requirement_key?: string; text?: string; obligation_type?: string; status?: string; children?: Req[]; evidence_summary?: { required: number; satisfied: number; missing_or_partial: string[] } }
+type Obj = Record<string, unknown>;
 
-function buildTree(rows: Req[]): TreeNode[] {
-  const map = new Map<string, TreeNode>(rows.map((r) => [r.id, { req: r, children: [] }]));
-  const roots: TreeNode[] = [];
-  for (const n of map.values()) {
-    const parent = n.req.parent_id ? map.get(n.req.parent_id) : undefined;
-    (parent ? parent.children : roots).push(n);
+function filterTree(nodes: Req[], needle: string, status: string): Req[] {
+  const out: Req[] = [];
+  for (const n of nodes) {
+    const kids = filterTree(n.children ?? [], needle, status);
+    const self = (!needle || `${n.requirement_key} ${n.text}`.toLowerCase().includes(needle)) && (!status || (n.status ?? "not_assessed") === status);
+    if (self || kids.length) out.push({ ...n, children: kids });
   }
-  const sort = (l: TreeNode[]) => { l.sort((a, b) => String(a.req.requirement_key).localeCompare(String(b.req.requirement_key), undefined, { numeric: true })); l.forEach((c) => sort(c.children)); };
-  sort(roots);
-  return roots;
+  return out;
 }
-const statusOf = (r: Req) => String(r.status ?? r.current_assessment?.status ?? "not_assessed");
 
 export default function RegulatoryPage() {
+  const { org } = useAuth();
   const frameworks = useOrgQuery<Row[]>(["policy-frameworks"], "/policies/frameworks", { select: (r) => asArray<Row>((r as { items?: unknown })?.items ?? r) });
   const [fw, setFw] = React.useState<string | null>(null);
-  const framework = fw ?? frameworks.data?.[0]?.id ?? null;
-  const reqs = useOrgQuery<Req[]>(["policy-requirements", framework], framework ? "/policies/requirements" : null, { query: { framework_id: framework ?? undefined, page_size: 500 }, select: (r) => asArray<Req>((r as { items?: unknown })?.items ?? r) });
-  const coverage = useOrgQuery<Record<string, unknown>>(["policy-coverage", framework], "/policies/coverage", { query: { framework_id: framework ?? undefined } });
+  const [ver, setVer] = React.useState<string | null>(null);
+  const framework = frameworks.data?.find((f) => f.id === fw) ?? frameworks.data?.[0];
+  const versions = asArray<Row>(framework?.versions);
+  const version = versions.find((v) => v.id === ver) ?? versions.find((v) => v.is_current) ?? versions[0];
+  const tree = useOrgQuery<{ version: Row; requirements: Req[]; disclaimer?: string }>(["policy-tree", version?.id], version ? `/policies/versions/${version.id}/requirements` : null);
+  const coverage = useOrgQuery<Obj>(["policy-coverage", version?.id], "/policies/coverage", { query: { version_id: version?.id } , enabled: !!version });
   const [sel, setSel] = React.useState<string | null>(null);
   const [q, setQ] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
-
-  const tree = React.useMemo(() => {
-    let rows = reqs.data ?? [];
-    if (q || statusFilter) {
-      const needle = q.toLowerCase();
-      const keep = new Set<string>();
-      const byId = new Map(rows.map((r) => [r.id, r]));
-      for (const r of rows) {
-        if ((!needle || `${r.requirement_key} ${r.text}`.toLowerCase().includes(needle)) && (!statusFilter || statusOf(r) === statusFilter)) {
-          let cur: Req | undefined = r;
-          while (cur && !keep.has(cur.id)) { keep.add(cur.id); cur = cur.parent_id ? byId.get(cur.parent_id) : undefined; }
-        }
-      }
-      rows = rows.filter((r) => keep.has(r.id));
-    }
-    return buildTree(rows);
-  }, [reqs.data, q, statusFilter]);
-
-  const counts = (coverage.data?.by_status ?? coverage.data) as Record<string, unknown> | undefined;
+  const shown = React.useMemo(() => filterTree(tree.data?.requirements ?? [], q.toLowerCase(), statusFilter), [tree.data, q, statusFilter]);
+  const byStatus = (coverage.data?.by_status ?? {}) as Record<string, number>;
+  const refresh = useOrgMutation(() => api(`/policies/assessments/refresh`, { method: "POST", query: undefined }), { invalidate: [["policy-tree"], ["policy-coverage"], ["policy-requirement"], ["ov"]], success: "Evidence-collection statuses refreshed from platform activity" });
 
   return (
     <>
-      <PageHeader title="Regulatory frameworks" description="The requirement hierarchy as published, with required and existing evidence. Only a person can confirm a requirement; the platform maps evidence but does not declare compliance." />
-      <QueryBoundary query={frameworks} isEmpty={(d) => d.length === 0} empty={<EmptyState title="No policy framework loaded" description="Policy packs are loaded from the knowledge directory by the backend. No framework is available on this deployment yet." />}>
+      <PageHeader title="Regulatory frameworks" description="The requirement hierarchy as loaded from the published source, with required and existing evidence. The platform maps evidence and tracks your review; only a person can confirm a requirement, and conformity is never declared automatically."
+        actions={hasRole(org?.role, "analyst") && <Button size="sm" variant="outline" onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw /> Refresh evidence status</Button>} />
+      <QueryBoundary query={frameworks} isEmpty={(d) => d.length === 0} empty={<EmptyState title="No policy framework loaded" description="Policy packs are loaded from the backend knowledge directory. None is available on this deployment yet." />}>
         {(fws) => (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
-              <Select value={framework ?? ""} onValueChange={(v) => { setFw(v); setSel(null); }}>
+              <Select value={framework?.id ?? ""} onValueChange={(v) => { setFw(v); setVer(null); setSel(null); }}>
                 <SelectTrigger size="sm" className="min-w-64" aria-label="Framework"><SelectValue>{(v: string) => String(fws.find((f) => f.id === v)?.name ?? "Framework")}</SelectValue></SelectTrigger>
                 <SelectContent>{fws.map((f) => <SelectItem key={f.id} value={f.id}>{String(f.name)}</SelectItem>)}</SelectContent>
               </Select>
-              {counts && <div className="flex flex-wrap gap-2 text-xs">{REQUIREMENT_STATUS.filter((s) => typeof counts[s] === "number").map((s) => <span key={s} className="flex items-center gap-1"><StatusBadge value={s} />{String(counts[s])}</span>)}</div>}
+              {versions.length > 1 && (
+                <Select value={version?.id ?? ""} onValueChange={(v) => { setVer(v); setSel(null); }}>
+                  <SelectTrigger size="sm" className="w-44" aria-label="Version"><SelectValue>{(v: string) => `Version ${String(versions.find((x) => x.id === v)?.version ?? "")}`}</SelectValue></SelectTrigger>
+                  <SelectContent>{versions.map((v) => <SelectItem key={v.id} value={v.id}>Version {String(v.version)}{v.is_current ? " (current)" : ""}</SelectItem>)}</SelectContent>
+                </Select>)}
+              <span className="text-xs text-muted-foreground">{[framework?.authority, version?.issued_on ? `issued ${fmtDate(version.issued_on)}` : null].filter(Boolean).join(" · ")}</span>
             </div>
+            {coverage.data && <div className="flex flex-wrap items-center gap-3 text-xs"><span className="text-muted-foreground">{String(coverage.data.total_requirements ?? "")} requirements</span>{REQUIREMENT_STATUS.filter((s) => (byStatus[s] ?? 0) > 0).map((s) => <span key={s} className="flex items-center gap-1"><StatusBadge value={s} />{byStatus[s]}</span>)}</div>}
+            {tree.data?.disclaimer && <p className="text-xs text-muted-foreground">{tree.data.disclaimer}</p>}
             <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_1fr]">
               <div className="space-y-2">
                 <Input aria-label="Search requirements" placeholder="Search requirements…" value={q} onChange={(e) => setQ(e.target.value)} />
-                <Select value={statusFilter} onValueChange={(v) => setStatusFilter(!v || v === "__all" ? "" : v)}>
-                  <SelectTrigger size="sm" className="w-full" aria-label="Filter by status"><SelectValue placeholder="All statuses">{(v: string) => (v && v !== "__all" ? label(v) : "All statuses")}</SelectValue></SelectTrigger>
+                <Select value={statusFilter || "__all"} onValueChange={(v) => setStatusFilter(!v || v === "__all" ? "" : v)}>
+                  <SelectTrigger size="sm" className="w-full" aria-label="Filter by status"><SelectValue>{(v: string) => (v && v !== "__all" ? label(v) : "All statuses")}</SelectValue></SelectTrigger>
                   <SelectContent><SelectItem value="__all">All statuses</SelectItem>{REQUIREMENT_STATUS.map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
                 </Select>
                 <div className="max-h-[70vh] overflow-y-auto rounded-lg border p-1" role="tree" aria-label="Requirement hierarchy">
-                  {reqs.isLoading ? <LoadingRows /> : reqs.error ? <ErrorState error={reqs.error} onRetry={() => reqs.refetch()} /> : tree.length === 0 ? <EmptyState className="border-0" title="No requirements" description={q || statusFilter ? "No requirement matches the filter." : "This framework has no requirements loaded."} /> : tree.map((n) => <TreeItem key={n.req.id} node={n} depth={0} selected={sel} onSelect={setSel} forceOpen={!!q || !!statusFilter} />)}
+                  {tree.isLoading ? <LoadingRows /> : tree.error ? <ErrorState error={tree.error} onRetry={() => tree.refetch()} /> : shown.length === 0 ? <EmptyState className="border-0" title="No requirements" description={q || statusFilter ? "No requirement matches the filter." : "This version has no requirements loaded."} /> : shown.map((n) => <TreeItem key={n.id} node={n} depth={0} selected={sel} onSelect={setSel} forceOpen={!!q || !!statusFilter} />)}
                 </div>
               </div>
               <RequirementPanel id={sel} />
@@ -97,72 +91,90 @@ export default function RegulatoryPage() {
   );
 }
 
-function TreeItem({ node, depth, selected, onSelect, forceOpen }: { node: TreeNode; depth: number; selected: string | null; onSelect: (id: string) => void; forceOpen: boolean }) {
+function TreeItem({ node, depth, selected, onSelect, forceOpen }: { node: Req; depth: number; selected: string | null; onSelect: (id: string) => void; forceOpen: boolean }) {
   const [open, setOpen] = React.useState(depth < 1);
+  const kids = node.children ?? [];
   const isOpen = open || forceOpen;
-  const r = node.req;
+  const ev = node.evidence_summary;
   return (
-    <div role="treeitem" aria-expanded={node.children.length ? isOpen : undefined} aria-selected={selected === r.id}>
-      <div className={cn("flex items-start gap-1 rounded-md px-1 py-1 text-sm hover:bg-muted", selected === r.id && "bg-muted")} style={{ paddingLeft: depth * 14 + 4 }}>
-        {node.children.length ? <button aria-label={isOpen ? "Collapse" : "Expand"} className="mt-0.5 text-muted-foreground" onClick={() => setOpen(!open)}>{isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</button> : <span className="w-4" />}
-        <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(r.id)}>
-          <span className="font-mono text-xs text-muted-foreground">{r.requirement_key}</span>
-          <span className="block truncate">{r.text}</span>
+    <div role="treeitem" aria-expanded={kids.length ? isOpen : undefined} aria-selected={selected === node.id}>
+      <div className={cn("flex items-start gap-1 rounded-md px-1 py-1 text-sm hover:bg-muted", selected === node.id && "bg-muted")} style={{ paddingLeft: depth * 14 + 4 }}>
+        {kids.length ? <button aria-label={isOpen ? "Collapse" : "Expand"} className="mt-0.5 text-muted-foreground" onClick={() => setOpen(!open)}>{isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</button> : <span className="w-4" />}
+        <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(node.id)}>
+          <span className="font-mono text-xs text-muted-foreground">{node.requirement_key}{ev && ev.required > 0 ? ` · evidence ${ev.satisfied}/${ev.required}` : ""}</span>
+          <span className="block truncate">{node.text}</span>
         </button>
-        <StatusBadge value={statusOf(r)} className="mt-0.5 shrink-0" />
+        <StatusBadge value={node.status ?? "not_assessed"} className="mt-0.5 shrink-0" />
       </div>
-      {isOpen && node.children.map((c) => <TreeItem key={c.req.id} node={c} depth={depth + 1} selected={selected} onSelect={onSelect} forceOpen={forceOpen} />)}
+      {isOpen && kids.map((c) => <TreeItem key={c.id} node={c} depth={depth + 1} selected={selected} onSelect={onSelect} forceOpen={forceOpen} />)}
     </div>
   );
 }
 
 function RequirementPanel({ id }: { id: string | null }) {
-  const { org } = useAuth();
-  const q = useOrgQuery<Req>(["policy-requirement", id], id ? `/policies/requirements/${id}` : null);
+  const { org, me } = useAuth();
+  const q = useOrgQuery<Row>(["policy-requirement", id], id ? `/policies/requirements/${id}` : null);
   const [status, setStatus] = React.useState("");
   const [just, setJust] = React.useState("");
   const [owner, setOwner] = React.useState("");
+  const [evId, setEvId] = React.useState("");
+  const [itemKey, setItemKey] = React.useState("");
+  const inv = [["policy-requirement"], ["policy-tree"], ["policy-coverage"], ["ov"]];
   const save = useOrgMutation(
-    () => api(`/policies/requirements/${id}/assessments`, { body: { status, justification: just, owner: owner || null } }),
-    { invalidate: [["policy-requirement"], ["policy-requirements"], ["policy-coverage"]], success: "Assessment recorded", onSuccess: () => { setJust(""); setStatus(""); } },
+    () => api(`/policies/requirements/${id}/assessments`, { body: { status, justification: just || null, owner_id: owner || null } }),
+    { invalidate: inv, success: "Assessment recorded", onSuccess: () => { setJust(""); setStatus(""); } },
   );
+  const link = useOrgMutation(() => api(`/policies/requirements/${id}/evidence`, { body: { evidence_id: evId, item_key: itemKey || null } }), { invalidate: inv, success: "Evidence linked", onSuccess: () => { setEvId(""); setItemKey(""); } });
   if (!id) return <EmptyState title="Select a requirement" description="Choose a requirement from the hierarchy to see its source, evidence and review history." />;
   return (
     <QueryBoundary query={q}>
       {(r) => {
-        const required = asArray<unknown>(r.required_evidence).map((e) => (typeof e === "string" ? e : JSON.stringify(e)));
-        const existing = asArray<Row>(r.existing_evidence ?? r.evidence);
-        const missing = asArray<unknown>(r.missing_evidence).map(String);
-        const history = asArray<Row>(r.history ?? r.assessments);
+        const items = asArray<Row>(r.required_evidence_status);
+        const existing = asArray<Row>(r.existing_evidence);
+        const missing = asArray<Row>(r.missing_evidence);
+        const history = asArray<Row>(r.review_history);
+        const next = asArray<string>(r.allowed_next_statuses);
         const url = String(r.authoritative_source ?? "");
         return (
           <div className="space-y-5 rounded-lg border p-4">
             <div>
-              <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs">{r.requirement_key}</span><StatusBadge value={r.obligation_type} tone="info" /><StatusBadge value={statusOf(r)} /></div>
-              <p className="mt-2 text-sm">{r.text}</p>
-              {/^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex items-center gap-1 break-all text-xs underline"><ExternalLink className="size-3" /> {url}</a> : url && <p className="mt-1 text-xs text-muted-foreground">Source: {url}</p>}
+              <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs">{String(r.requirement_key)}</span><StatusBadge value={r.obligation_type} tone="info" /><StatusBadge value={r.status} /></div>
+              <p className="mt-2 text-sm">{String(r.text ?? "")}</p>
+              {/^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex items-center gap-1 break-all text-xs underline"><ExternalLink className="size-3" /> Authoritative source: {url}</a> : url && <p className="mt-1 text-xs text-muted-foreground">Authoritative source: {url}</p>}
             </div>
             <KeyValues data={r} fields={[{ key: "applicability", kind: "json" }, { key: "assessment_method", label: "Assessment method" }, { key: "responsible_role", label: "Responsible role" }, { key: "deadline", label: "Deadline" }, { key: "review_requirement", label: "Review requirement" }, { key: "associated_controls", label: "Associated controls", kind: "json" }]} />
-            <section><h3 className="mb-1 text-sm font-medium">Required evidence</h3>{required.length ? <ul className="list-disc pl-5 text-sm">{required.map((e, i) => <li key={i}>{e}</li>)}</ul> : <p className="text-sm text-muted-foreground">None specified.</p>}</section>
-            <section><h3 className="mb-1 text-sm font-medium">Existing evidence</h3>{existing.length ? <ul className="space-y-1 text-sm">{existing.map((e) => <li key={e.id}><Link className="underline" href={`/evidence?id=${e.id}`}>{str(e.title ?? e.kind ?? e.id)}</Link> <span className="text-xs text-muted-foreground">{str(e.source_type)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No evidence is linked to this requirement. <Link href="/evidence" className="underline">Upload or link evidence</Link>.</p>}</section>
-            {missing.length > 0 && <section><h3 className="mb-1 text-sm font-medium">Missing evidence</h3><ul className="list-disc pl-5 text-sm">{missing.map((e, i) => <li key={i}>{e}</li>)}</ul></section>}
+            <section><h3 className="mb-1 text-sm font-medium">Required evidence</h3>
+              {items.length ? <ul className="divide-y rounded-lg border text-sm">{items.map((i) => <li key={String(i.key)} className="space-y-1 p-2"><div className="flex items-start justify-between gap-2"><span>{String(i.description)}</span><StatusBadge value={i.state} tone={i.state === "satisfied" ? "ok" : i.state === "partial" ? "medium" : "high"} /></div><div className="font-mono text-xs text-muted-foreground">{String(i.key)}{i.source ? ` · ${String(i.source)}` : ""}</div>
+                {Object.keys((i.platform_facts ?? {}) as Obj).length > 0 && <pre className="overflow-auto rounded bg-muted p-1.5 text-xs">{JSON.stringify(i.platform_facts, null, 2)}</pre>}</li>)}</ul> : <p className="text-sm text-muted-foreground">No required evidence is specified for this requirement.</p>}</section>
+            <section><h3 className="mb-1 text-sm font-medium">Existing evidence</h3>{existing.length ? <ul className="space-y-1 text-sm">{existing.map((e) => <li key={String(e.id)} className="flex flex-wrap items-center gap-2"><Link className="underline" href={`/evidence?id=${e.id}`}>{String(e.source_identifier ?? e.id)}</Link><StatusBadge value={e.verification_status} /><span className="text-xs text-muted-foreground">{String(e.relation)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No evidence is linked to this requirement yet.</p>}</section>
+            {missing.length > 0 && <section><h3 className="mb-1 text-sm font-medium">Missing evidence</h3><ul className="list-disc pl-5 text-sm">{missing.map((m) => <li key={String(m.key)}>{String(m.description ?? m.key)} <span className="text-xs text-muted-foreground">({label(m.state)})</span></li>)}</ul></section>}
             <section><h3 className="mb-1 text-sm font-medium">Review history</h3>
-              {history.length ? <ol className="space-y-2 border-l pl-3">{history.map((h) => <li key={h.id} className="text-sm"><div className="flex items-center gap-2"><StatusBadge value={h.status} /><span className="text-xs text-muted-foreground">{fmtDateTime(h.created_at)}</span></div>{h.justification ? <p className="mt-0.5 text-muted-foreground">{String(h.justification)}</p> : null}</li>)}</ol> : <p className="text-sm text-muted-foreground">No assessments recorded. Status is “not assessed”.</p>}
+              {history.length ? <ol className="space-y-2 border-l pl-3">{history.map((h) => <li key={String(h.id)} className="text-sm"><div className="flex items-center gap-2"><StatusBadge value={h.status} />{h.is_current ? <span className="text-xs text-muted-foreground">current</span> : null}<span className="text-xs text-muted-foreground">{fmtDateTime(h.created_at)}</span></div>{h.justification ? <p className="mt-0.5 text-muted-foreground">{String(h.justification)}</p> : null}</li>)}</ol> : <p className="text-sm text-muted-foreground">No assessments recorded. Status is “not assessed”.</p>}
             </section>
             {hasRole(org?.role, "analyst") && (
-              <form className="space-y-2 rounded-lg bg-muted/40 p-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-                <h3 className="text-sm font-medium">Record assessment</h3>
-                <p className="text-xs text-muted-foreground">Appends a new status; earlier history is kept. Confirming organisational compliance needs the approver role.</p>
-                <Select value={status} onValueChange={(v) => setStatus(v ?? "")}>
-                  <SelectTrigger size="sm" className="w-full" aria-label="New status"><SelectValue placeholder="Select status">{(v: string) => (v ? label(v) : "Select status")}</SelectValue></SelectTrigger>
-                  <SelectContent>{REQUIREMENT_STATUS.filter((s) => s !== "org_confirmed" || hasRole(org?.role, "approver")).map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
-                </Select>
-                <Label htmlFor="rq-owner" className="text-xs">Responsible owner (email or id)</Label><Input id="rq-owner" value={owner} onChange={(e) => setOwner(e.target.value)} />
-                <Label htmlFor="rq-just" className="text-xs">Justification *</Label><Textarea id="rq-just" rows={2} value={just} onChange={(e) => setJust(e.target.value)} />
-                <Button size="sm" type="submit" disabled={!status || !just.trim() || save.isPending}>Record</Button>
-              </form>
+              <>
+                <form className="space-y-2 rounded-lg bg-muted/40 p-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+                  <h3 className="text-sm font-medium">Record assessment</h3>
+                  <p className="text-xs text-muted-foreground">Appends a status; history is kept. Organisation-confirmed and not-applicable need the approver role and a justification.</p>
+                  <Select value={status} onValueChange={(v) => setStatus(v ?? "")}>
+                    <SelectTrigger size="sm" className="w-full" aria-label="New status"><SelectValue placeholder="Select status">{(v: string) => (v ? label(v) : "Select status")}</SelectValue></SelectTrigger>
+                    <SelectContent>{(next.length ? next : REQUIREMENT_STATUS).map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Label htmlFor="rq-owner" className="text-xs">Responsible owner (user ID, optional)</Label>
+                  <div className="flex gap-2"><Input id="rq-owner" value={owner} onChange={(e) => setOwner(e.target.value)} aria-invalid={!!owner && !isUuid(owner)} />{me && <Button type="button" size="sm" variant="outline" onClick={() => setOwner(me.id)}>Me</Button>}</div>
+                  <Label htmlFor="rq-just" className="text-xs">Justification</Label><Textarea id="rq-just" rows={2} value={just} onChange={(e) => setJust(e.target.value)} />
+                  <Button size="sm" type="submit" disabled={!status || (!!owner && !isUuid(owner)) || save.isPending}>Record</Button>
+                </form>
+                <form className="space-y-2 rounded-lg bg-muted/40 p-3" onSubmit={(e) => { e.preventDefault(); link.mutate(); }}>
+                  <h3 className="text-sm font-medium">Link existing evidence</h3>
+                  <Label htmlFor="rq-ev" className="text-xs">Evidence ID</Label><Input id="rq-ev" value={evId} onChange={(e) => setEvId(e.target.value)} placeholder="Copy from the evidence explorer" aria-invalid={!!evId && !isUuid(evId)} />
+                  {items.length > 0 && <><Label htmlFor="rq-key" className="text-xs">Satisfies required item (optional)</Label>
+                    <Select value={itemKey || "__none"} onValueChange={(v) => setItemKey(!v || v === "__none" ? "" : v)}><SelectTrigger id="rq-key" size="sm" className="w-full"><SelectValue>{(v: string) => (v && v !== "__none" ? v : "General support")}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__none">General support</SelectItem>{items.map((i) => <SelectItem key={String(i.key)} value={String(i.key)}>{String(i.key)}</SelectItem>)}</SelectContent></Select></>}
+                  <div className="flex gap-2"><Button size="sm" type="submit" disabled={!isUuid(evId) || link.isPending}>Link evidence</Button><Button size="sm" type="button" variant="ghost" render={<Link href="/evidence" />}>Open evidence explorer</Button></div>
+                </form>
+              </>
             )}
-            {r.deadline ? <p className="text-xs text-muted-foreground">Deadline {fmtDate(r.deadline)}</p> : null}
+            {r.disclaimer ? <p className="text-xs text-muted-foreground">{String(r.disclaimer)}</p> : null}
           </div>
         );
       }}
