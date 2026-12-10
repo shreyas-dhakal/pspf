@@ -1,0 +1,77 @@
+{
+  "queries": {
+    "hardware": {
+      "query": "SELECT uuid, hostname, computer_name, hardware_vendor, hardware_model, cpu_brand, physical_memory FROM system_info;",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "os_version": {
+      "query": "SELECT name, version, platform, major, minor, patch, build FROM os_version;",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "network_interfaces": {
+      "query": "SELECT interface, address, mask FROM interface_addresses;",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "listening_services": {
+      "query": "SELECT pid, address, port, protocol, family FROM listening_ports;",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "deb_packages": {
+      "query": "SELECT name, version, arch FROM deb_packages;",
+      "platform": "linux",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "rpm_packages": {
+      "query": "SELECT name, epoch, version, release, arch FROM rpm_packages;",
+      "platform": "linux",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "python_packages": {
+      "query": "SELECT name, version, path FROM python_packages;",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "systemd_units": {
+      "query": "SELECT id, description, active_state, sub_state FROM systemd_units WHERE active_state = 'active';",
+      "platform": "linux",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "homebrew_packages": {
+      "query": "SELECT name, version, path FROM homebrew_packages;",
+      "platform": "darwin",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "apps": {
+      "query": "SELECT name, bundle_short_version AS version, path FROM apps;",
+      "platform": "darwin",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "launchd": {
+      "query": "SELECT label, name, path FROM launchd;",
+      "platform": "darwin",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "programs": {
+      "query": "SELECT name, version, install_location AS path FROM programs;",
+      "platform": "windows",
+      "interval": 3600,
+      "snapshot": true
+    },
+    "services": {
+      "query": "SELECT name, display_name, status, pid FROM services WHERE status = 'RUNNING';",
+      "platform": "windows",
+      "interval": 3600,
+      "snapshot": true
+    }
+  }
+}

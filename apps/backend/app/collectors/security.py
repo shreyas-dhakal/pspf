@@ -9,7 +9,7 @@ import stat
 import subprocess
 import sys
 import time
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
@@ -98,7 +98,7 @@ def scanner(command, workdir, *, environment=None, cancel=None, output_limit=OUT
            "LANG": "C.UTF-8", "XDG_CACHE_HOME": str(workdir), "GOMAXPROCS": "2", "GOMEMLIMIT": "700MiB"}
     env.update(environment or {})
     process = subprocess.Popen(
-        [sys.executable, "-m", "app.collectors.limits", str(timeout), executable, *command[1:]],
+        [sys.executable, str(Path(__file__).with_name("limits.py")), str(timeout), executable, *command[1:]],
         cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL, start_new_session=True,
     )
