@@ -18,23 +18,68 @@
     th { width: 26%; background: #eef3f7; font-weight: 600; }
     p { white-space: pre-wrap; overflow-wrap: anywhere; }
     .records + .records { border-top: 2px solid #8299a9; }
+    .metadata-detail { margin: 0; }
+    .metadata-detail th { width: 43%; background: transparent; }
+    .metadata-detail tr:last-child { border: 0; }
+    .metadata-list { margin: 0; padding-left: 14pt; }
+    .policy-entry { margin-bottom: 5pt; }
+    .appendix th { width: auto; }
+    .appendix td, .appendix th { padding: 3pt 4pt; }
+    .appendix tr { break-inside: avoid; }
+    .appendix .count { width: 20%; }
+    .appendix .source { width: 18%; }
+    .appendix .short-id { width: 13%; }
+    .appendix .collector { width: 22%; }
 </style>
 </head>
 <body>
+{% macro metadata(value) %}
+  {% if value is mapping %}
+  <table class="metadata-detail">
+    {% for label, detail in value.items() %}
+    <tr><th scope="row">{{ label | replace("_", " ") | title }}</th><td>{{ metadata(detail) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% elif value is iterable and value is not string %}
+  {% if value %}<ul class="metadata-list">{% for detail in value %}<li>{{ metadata(detail) }}</li>{% endfor %}</ul>
+  {% else %}None recorded{% endif %}
+  {% else %}{{ value | display }}{% endif %}
+{% endmacro %}
 <h1>{{ report.title }}</h1>
 <table aria-label="Report metadata">
   {% for field, value in report.header.items() %}
-  <tr><th scope="row">{{ field | replace("_", " ") | title }}</th><td>{{ value | display }}</td></tr>
+  <tr>
+    <th scope="row">{{ field | replace("_", " ") | title }}</th>
+    <td>
+      {% if field == "evidence_references" %}
+        {{ value | length if value else 0 }} references{% if evidence.total %}. See the evidence appendix{% endif %}.
+      {% elif field == "policy_framework_version" and value is sequence and value and value[0] is mapping %}
+        {% for policy in value %}
+        <div class="policy-entry">
+          <strong>{{ policy.framework }}</strong><br>Version {{ policy.version }}
+          {% if policy.source_urls %}
+          <ul class="metadata-list">{% for url in policy.source_urls %}<li>{{ url }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+        {% endfor %}
+      {% else %}{{ metadata(value) }}{% endif %}
+    </td>
+  </tr>
   {% endfor %}
 </table>
-{% for section in report.sections %}
+{% for section in report.sections if section.title != "Evidence references" %}
 <section>
   <h2>{{ section.title }}</h2>
   {% if section.narrative %}<p>{{ section.narrative }}</p>{% endif %}
   {% for row in section.rows %}
   <table class="records" aria-label="{{ section.title }}, record {{ loop.index }}">
     {% for field, value in row.items() %}
-    <tr><th scope="row">{{ field | replace("_", " ") | title }}</th><td>{{ value | display }}</td></tr>
+    <tr>
+      <th scope="row">{{ field | replace("_", " ") | title }}</th>
+      <td>{% if field in ("evidence_ids", "estimate_evidence_ids", "review_evidence_ids") and value is sequence and value is not string %}
+        {{ value | length }} references{% if value and evidence.total %}. See the evidence appendix{% endif %}.
+      {% else %}{{ value | display }}{% endif %}</td>
+    </tr>
     {% endfor %}
   </table>
   {% else %}
@@ -42,5 +87,27 @@
   {% endfor %}
 </section>
 {% endfor %}
+{% if evidence.total %}
+<section class="appendix">
+  <h2>Evidence appendix</h2>
+  <p>{{ evidence.total }} references grouped by source type. This PDF shows {{ evidence.rows | length }} entries. The CSV and JSON exports contain the complete list and full evidence IDs.</p>
+  <table aria-label="Evidence totals by source type">
+    <thead><tr><th scope="col">Source type</th><th class="count" scope="col">References</th><th class="count" scope="col">Shown</th></tr></thead>
+    <tbody>
+    {% for group in evidence.summary %}
+      <tr><td>{{ group.source }}</td><td>{{ group.total }}</td><td>{{ group.shown }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <table aria-label="Selected evidence">
+    <thead><tr><th class="source" scope="col">Source type</th><th class="short-id" scope="col">Short ID</th><th scope="col">Source identifier</th><th class="collector" scope="col">Collector</th></tr></thead>
+    <tbody>
+    {% for row in evidence.rows %}
+      <tr><td>{{ row.source }}</td><td>{{ row.id }}</td><td>{{ row.identifier }}</td><td>{{ row.collector }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 </body>
 </html>
