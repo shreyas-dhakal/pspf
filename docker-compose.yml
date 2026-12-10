@@ -1,0 +1,91 @@
+name: legacy-intelligence
+
+x-backend-env: &backend-env
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-legacyintel}:${POSTGRES_PASSWORD:-legacyintel}@db:5432/${POSTGRES_DB:-legacyintel}
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_ROOT: /data/storage
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-legacyintel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-legacyintel}
+      POSTGRES_DB: ${POSTGRES_DB:-legacyintel}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    <<: *backend-env
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    <<: *backend-env
+    command: ["celery", "-A", "app.jobs.celery_app", "worker", "-l", "info", "-Q", "default,scans,ai,reports"]
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      backend: {condition: service_healthy}
+    # Scanners (syft/grype/trivy) run inside the worker image as unprivileged
+    # subprocesses. No Docker socket is mounted anywhere.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  beat:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    <<: *backend-env
+    command: ["celery", "-A", "app.jobs.celery_app", "beat", "-l", "info"]
+    depends_on:
+      backend: {condition: service_healthy}
+
+  frontend:
+    build:
+      context: apps/frontend
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://localhost:8000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:
