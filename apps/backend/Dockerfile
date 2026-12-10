@@ -6,9 +6,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Pinned scanner binaries (upstream install scripts, pinned versions).
-ARG SYFT_VERSION=v1.14.0
-ARG GRYPE_VERSION=v0.86.1
-ARG TRIVY_VERSION=v0.58.0
+ARG SYFT_VERSION=v1.57.2
+ARG GRYPE_VERSION=v0.122.1
+ARG TRIVY_VERSION=v0.76.2
 RUN curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin ${SYFT_VERSION} \
  && curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin ${GRYPE_VERSION} \
  && curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin ${TRIVY_VERSION}
