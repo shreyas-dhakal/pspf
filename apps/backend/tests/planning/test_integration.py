@@ -2,6 +2,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
@@ -9,7 +10,16 @@ from app.core.evidence import record_evidence
 from app.engines.reporting.service import TITLES, gather
 from app.jobs.celery_app import celery_app
 from app.main import app
-from app.models import Asset, LegacyClassification, LifecycleRecord, RiskScenario
+from app.models import (
+    Asset,
+    LegacyClassification,
+    LifecycleRecord,
+    PolicyFramework,
+    PolicyRequirement,
+    PolicyVersion,
+    RequirementAssessment,
+    RiskScenario,
+)
 
 
 @pytest.fixture
@@ -174,3 +184,48 @@ def test_all_report_types_have_metadata(client):
                     "approval_status", "data_freshness", "evidence_references",
                     "assumptions_and_unknowns"} <= content["header"].keys()
             assert content["sections"]
+
+
+def test_scoped_report_counts_current_policy_assessments_from_refresh(client):
+    headers = organisation(client, "Report policy scope")
+    org = UUID(headers["X-Organisation-Id"])
+    scope = client.post("/api/v1/organisations/scopes", headers=headers, json={"name": "Service"}).json()["id"]
+    other_scope = client.post("/api/v1/organisations/scopes", headers=headers, json={"name": "Other"}).json()["id"]
+    refreshed = client.post("/api/v1/policies/assessments/refresh", headers=headers)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["changed"]
+    with SessionLocal() as db:
+        version = db.scalar(select(PolicyVersion).join(PolicyFramework).where(
+            PolicyFramework.key == "pspf-direction-002-2026", PolicyVersion.is_current.is_(True),
+        ))
+        assessments = select(RequirementAssessment).join(PolicyRequirement).where(
+            RequirementAssessment.organisation_id == org, PolicyRequirement.policy_version_id == version.id,
+            RequirementAssessment.is_current.is_(True), RequirementAssessment.scope_id.is_(None),
+        )
+        expected = db.scalar(select(func.count()).select_from(assessments.subquery()))
+        requirement_id = db.scalar(assessments.with_only_columns(RequirementAssessment.requirement_id).limit(1))
+        db.add_all([
+            RequirementAssessment(organisation_id=org, requirement_id=requirement_id, scope_id=UUID(scope),
+                                  status="in_progress", is_current=True),
+            RequirementAssessment(organisation_id=org, requirement_id=requirement_id, scope_id=UUID(scope),
+                                  status="not_applicable", is_current=False),
+            RequirementAssessment(organisation_id=org, requirement_id=requirement_id, scope_id=UUID(other_scope),
+                                  status="not_applicable", is_current=True),
+        ])
+        db.commit()
+        version_id = str(version.id)
+    assert expected > 1
+    result = job_result(client, headers, client.post("/api/v1/reports/generate", headers=headers, json={
+        "scope_id": scope, "report_type": "regulatory_evidence_matrix",
+    }))
+    response = client.get(f"/api/v1/reports/{result['report_id']}", headers=headers)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["policy_version_id"] == version_id
+    header = report["content"]["header"]
+    assert header["assessment_status"]["regulatory_assessments"] == expected
+    assert header["policy_framework_version"][0]["framework"].startswith("PSPF Direction 002-2026")
+    assert header["policy_framework_version"][0]["source_urls"]
+    matrix = next(item for item in report["content"]["sections"] if item["title"] == "Requirement and evidence matrix")
+    assert sum(row["scope_id"] == scope and row["assessment_status"] == "in_progress" for row in matrix["rows"]) == 1
+    assert all(row["scope_id"] != other_scope for row in matrix["rows"])

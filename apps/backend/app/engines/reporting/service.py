@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.storage import put_bytes
 from app.engines.dependency_graph.service import evidence_for, scoped
 from app.engines.optimisation.baseline import current_rows, measure, within
+from app.engines.policy.loader import ensure_seeded
 from app.engines.reporting.render import render_exports
 from app.engines.treatment.service import comparison
 from app.models import (
@@ -48,6 +49,36 @@ TITLES = {
     "historical_progress": "Historical risk and reduction progress",
     "scope_coverage": "Assessment scope and coverage report",
 }
+DEFAULT_FRAMEWORK_KEY = "pspf-direction-002-2026"
+
+
+def default_policy_version_id(db):
+    return db.scalar(select(PolicyVersion.id).join(PolicyFramework).where(
+        PolicyFramework.key == DEFAULT_FRAMEWORK_KEY, PolicyVersion.is_current.is_(True),
+    ).order_by(PolicyVersion.issued_on.desc().nulls_last(), PolicyVersion.created_at.desc(), PolicyVersion.id).limit(1))
+
+
+def policy_sources(raw):
+    urls = raw.get("urls", []) if isinstance(raw, dict) else raw
+    return [url for url in urls or [] if isinstance(url, str)] if isinstance(urls, list) else []
+
+
+def report_requirement_assessments(db, org, scope_id, policy_version_id):
+    query = scoped(RequirementAssessment, org).where(RequirementAssessment.is_current.is_(True))
+    if policy_version_id:
+        query = query.join(PolicyRequirement).where(PolicyRequirement.policy_version_id == policy_version_id)
+    if scope_id:
+        query = query.where(or_(RequirementAssessment.scope_id == scope_id, RequirementAssessment.scope_id.is_(None)))
+    selected = {}
+    for row in db.scalars(query.order_by(RequirementAssessment.created_at, RequirementAssessment.id)):
+        if scope_id:
+            existing = selected.get(row.requirement_id)
+            # Refresh writes organisation-wide rows. Prefer the selected scope's own current assessment.
+            if existing is None or row.scope_id == scope_id or existing.scope_id is None:
+                selected[row.requirement_id] = row
+        else:
+            selected[(row.requirement_id, row.scope_id)] = row
+    return list(selected.values())
 
 
 def section(title, rows=None, narrative=None):
@@ -84,10 +115,8 @@ def gather(db, org, scope_id, report_type, policy_version_id):
     snapshots = rows(ScanSnapshot)
     sources = rows(DataSource)
     missing = rows(MissingInformationItem)
-    requirement_assessments = list(db.scalars(within(
-        scoped(RequirementAssessment, org).where(RequirementAssessment.is_current.is_(True)),
-        RequirementAssessment, scope_id,
-    ).order_by(RequirementAssessment.created_at, RequirementAssessment.id)))
+    policy_version_id = policy_version_id or default_policy_version_id(db)
+    requirement_assessments = report_requirement_assessments(db, org, scope_id, policy_version_id)
     requirement_ids = {r.requirement_id for r in requirement_assessments}
     reqs = {r.id: r for r in db.scalars(select(PolicyRequirement).where(
         PolicyRequirement.id.in_(requirement_ids),
@@ -105,7 +134,7 @@ def gather(db, org, scope_id, report_type, policy_version_id):
         ).order_by(PolicyRequirement.requirement_key, PolicyRequirement.id))}
         requirement_assessments = [r for r in requirement_assessments if r.requirement_id in reqs]
     policy_versions = db.execute(
-        select(PolicyFramework.name, PolicyVersion.version, PolicyVersion.id)
+        select(PolicyFramework.name, PolicyVersion.version, PolicyVersion.id, PolicyVersion.source_urls)
         .join(PolicyFramework, PolicyVersion.framework_id == PolicyFramework.id)
         .where(PolicyVersion.id.in_(policy_ids)).order_by(PolicyFramework.name, PolicyVersion.version)
     ).all()
@@ -216,7 +245,8 @@ def gather(db, org, scope_id, report_type, policy_version_id):
         for item in missing if item.status == "open"
     ] + [{"treatment_option_id": str(o.id), "decision": o.description} for o in options if o.status == "proposed"])
     reference_section = section("Evidence references", [
-        serial_fields(e, "id", "source_type", "source_identifier", "collected_at", "verification_status") for e in evidence
+        serial_fields(e, "id", "source_type", "source_identifier", "collector", "collected_at",
+                      "verification_status") for e in evidence
     ])
     settings = organisation.settings or {}
     sections = {
@@ -284,7 +314,8 @@ def gather(db, org, scope_id, report_type, policy_version_id):
             "organisation": organisation.name, "scope": scope.name if scope else "Organisation-wide",
             "generation_date": generated_at.isoformat(), "data_freshness": freshness,
             "policy_framework_version": [
-                {"framework": name, "version": version, "id": str(key)} for name, version, key in policy_versions
+                {"framework": name, "version": version, "id": str(key), "source_urls": policy_sources(urls)}
+                for name, version, key, urls in policy_versions
             ] or None,
             "evidence_references": refs, "assessment_status": {
                 "asset_classifications": len(classes), "asset_count": len(assets),
@@ -309,13 +340,17 @@ def run_generate(ctx):
     db, org, scope_id = ctx.db, ctx.organisation_id, ctx.job.scope_id
     params = ctx.params
     try:
+        policy = UUID(params["policy_version_id"]) if params.get("policy_version_id") else default_policy_version_id(db)
+        if policy is None:
+            # Seeding commits and takes a global advisory lock. Do it before taking the organisation lock.
+            ensure_seeded(db)
+            policy = default_policy_version_id(db)
         db.scalar(select(Organisation).where(Organisation.id == org).with_for_update())
         result = db.scalar(scoped(Report, org).where(
             Report.content["generation_job_id"].as_string() == str(ctx.job.id),
         ))
         if result:
             return {"report_id": str(result.id), "version": result.version}
-        policy = UUID(params["policy_version_id"]) if params.get("policy_version_id") else None
         document, generated_at, freshness = gather(db, org, scope_id, params["report_type"], policy)
         report = Report(organisation_id=org, scope_id=scope_id, report_type=params["report_type"],
                         title=params.get("title") or document["title"], generated_at=generated_at,
