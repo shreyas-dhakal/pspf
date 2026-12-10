@@ -1,7 +1,9 @@
 """Tenancy, identity, scopes, jobs, evidence, audit. Owned by the lead agent."""
 import uuid
+import os
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -142,7 +144,9 @@ class DocumentChunk(Base, OrgScopedMixin):
     document_id: Mapped[uuid.UUID] = fk("business_documents", nullable=False)
     ordinal: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
-    # `embedding vector(N)` column is added in migration by the risk-policy agent (dimension from model).
+    # Added by migration a2_0002; N = env EMBEDDING_DIMENSIONS (default 1536) and must match OPENAI_EMBEDDING_MODEL.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(int(os.environ.get("EMBEDDING_DIMENSIONS", "1536"))), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(96))
 
 
 class AuditEvent(Base, OrgScopedMixin):
