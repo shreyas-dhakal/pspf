@@ -72,6 +72,8 @@ export default function RiskRegisterPage() {
         endpoint="/risks"
         columns={COLUMNS}
         onRowOpen={setOpen}
+        serverSort={{ title: "title", "assessment.inherent_rating": "inherent_score", "assessment.residual_rating": "residual_score", review_status: "review_status", status: "status", "updated_at|created_at": "updated_at" }}
+        defaultSort={{ id: "assessment.residual_rating", desc: true }}
         exportName="risk-register"
         filters={[
           { key: "rating", label: "Inherent rating", options: RISK_RATINGS, field: "assessment.inherent_rating" },
@@ -159,7 +161,7 @@ function RiskSheet({ row, onClose }: { row: Row | null; onClose: () => void }) {
                   </section>)}
                 {Object.keys(dims).length > 0 && (
                   <section><h3 className="mb-1 text-sm font-medium">Risk dimensions</h3>
-                    <dl className="grid grid-cols-2 gap-2 text-sm">{Object.entries(dims).map(([k, v]) => (<div key={k} className="rounded border p-2"><dt className="text-xs text-muted-foreground">{label(k)}</dt><dd className="break-words">{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd></div>))}</dl></section>)}
+                    <dl className="grid grid-cols-2 gap-2 text-sm">{Object.entries(dims).map(([k, v]) => { const dv = (v ?? {}) as { basis?: string; known?: boolean; score?: number | null }; return (<div key={k} className="rounded border p-2"><dt className="flex items-center justify-between text-xs text-muted-foreground"><span>{label(k)}</span><span>{dv.known === false ? "unknown" : dv.score != null ? `score ${dv.score}` : ""}</span></dt><dd className="break-words">{dv.basis ?? (typeof v === "object" ? JSON.stringify(v) : String(v))}</dd></div>); })}</dl></section>)}
                 {asArray<unknown>(cur?.uncertainties).length > 0 && (
                   <section><h3 className="mb-1 text-sm font-medium">Uncertainties</h3><ul className="list-disc pl-5 text-sm">{asArray<unknown>(cur?.uncertainties).map((u, i) => <li key={i}>{typeof u === "string" ? u : JSON.stringify(u)}</li>)}</ul></section>)}
                 {asArray<unknown>(cur?.escalation_rules_applied).length > 0 && (

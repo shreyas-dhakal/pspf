@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, SortingState } from "@tanstack/react-table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type ExportColumn } from "@/components/app/data-table";
@@ -99,6 +99,9 @@ export interface ResourceTableProps {
   defaultHidden?: string[];
   refetchInterval?: number | false;
   pageSize?: number;
+  /** column key -> API `sort` value. When set, sorting is done by the server across all pages and only these columns sort. */
+  serverSort?: Record<string, string>;
+  defaultSort?: { id: string; desc: boolean };
 }
 
 export function ResourceTable(p: ResourceTableProps) {
@@ -107,6 +110,7 @@ export function ResourceTable(p: ResourceTableProps) {
   const [page, setPage] = React.useState(1);
   const [size, setSize] = React.useState(p.pageSize ?? 50);
   const [q, setQ] = React.useState("");
+  const [sort, setSort] = React.useState<SortingState>(p.defaultSort ? [p.defaultSort] : []);
   const [filterVals, setFilterVals] = React.useState<Record<string, string>>({});
 
   const query = {
@@ -114,6 +118,7 @@ export function ResourceTable(p: ResourceTableProps) {
     page,
     page_size: size,
     q: q || undefined,
+    ...(p.serverSort && sort[0] && p.serverSort[sort[0].id] ? { sort: p.serverSort[sort[0].id], desc: sort[0].desc } : {}),
     scope_id: scope?.id,
     ...Object.fromEntries(Object.entries(filterVals).filter(([, v]) => v)),
   };
@@ -135,7 +140,7 @@ export function ResourceTable(p: ResourceTableProps) {
     return r;
   }, [list.data, p.clientFilter, p.filters, filterVals, q]);
 
-  const columns = React.useMemo(() => toColumns(p.columns, p.rowHref), [p.columns, p.rowHref]);
+  const columns = React.useMemo(() => toColumns(p.serverSort ? p.columns.map((c) => ({ ...c, sortable: !!p.serverSort![c.key] })) : p.columns, p.rowHref), [p.columns, p.rowHref, p.serverSort]);
   const exportColumns: ExportColumn[] = p.columns.map((c) => ({ key: c.key, header: c.header }));
   const filtering = !!q || Object.values(filterVals).some(Boolean);
 
@@ -164,7 +169,7 @@ export function ResourceTable(p: ResourceTableProps) {
     <DataTable<Row>
       columns={columns}
       data={rows}
-      total={p.clientFilter || filtering ? Math.max(rows.length, list.data?.total ?? 0) : (list.data?.total ?? 0)}
+      total={p.clientFilter ? rows.length : filtering ? Math.max(rows.length, list.data?.total ?? 0) : (list.data?.total ?? 0)}
       page={page}
       pageSize={size}
       onPageChange={setPage}
@@ -180,6 +185,7 @@ export function ResourceTable(p: ResourceTableProps) {
       exportColumns={exportColumns}
       defaultHidden={p.defaultHidden ?? p.columns.filter((c) => c.hidden).map((c) => c.key)}
       storageKey={p.queryKey}
+      manualSort={p.serverSort ? { state: sort, onChange: (s2) => { setSort(s2); setPage(1); } } : undefined}
       onRowClick={p.onRowOpen ?? (p.rowHref ? (r) => { const h = p.rowHref!(r); if (h) router.push(h); } : undefined)}
       empty={
         filtering ? (

@@ -118,6 +118,12 @@ function headers(opts: RequestOptions, json: boolean): Headers {
   return h;
 }
 
+let onJobStarted: ((jobId: string) => void) | null = null;
+/** Called whenever the API accepts work as a background job (HTTP 202 with a job id). */
+export function setJobStartedHandler(fn: ((jobId: string) => void) | null) {
+  onJobStarted = fn;
+}
+
 let onUnauthorised: (() => void) | null = null;
 export function setUnauthorisedHandler(fn: (() => void) | null) {
   onUnauthorised = fn;
@@ -157,6 +163,9 @@ export async function api<T = unknown>(path: string, opts: RequestOptions = {}):
       ? "This endpoint is not available on the connected backend yet."
       : detailToMessage(detail, `Request failed (${res.status})`);
     throw new ApiError(res.status, msg, detail, unavailable);
+  }
+  if (res.status === 202 && data && typeof data === "object" && typeof (data as { job_id?: unknown }).job_id === "string") {
+    onJobStarted?.((data as { job_id: string }).job_id);
   }
   return data as T;
 }

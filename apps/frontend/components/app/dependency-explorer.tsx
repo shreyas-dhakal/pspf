@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, MarkerType, type Edge, type Node,
+  Background, Controls, ReactFlow, ReactFlowProvider, MarkerType, Position, type Edge, type Node,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { ChevronsDownUp, ChevronsUpDown, Filter, Link2, Network, Plus, Search } from "lucide-react";
@@ -128,13 +128,15 @@ function Explorer({ initialNode }: { initialNode: string | null }) {
     const pos = layout(visible.nodes, visible.edges);
     const nodes: Node[] = visible.nodes.map((n) => ({
       id: n.id,
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
       position: pos.get(n.id) ?? { x: 0, y: 0 },
       data: { label: (<div className="px-1 text-left"><div className="truncate text-[11px] uppercase tracking-wide text-muted-foreground">{label(n.type)}{collapsed.has(n.id) ? " · collapsed" : ""}</div><div className="truncate text-xs font-medium">{n.label ?? n.id.slice(0, 8)}</div></div>) },
       className: cn("!w-[210px] !rounded-md !border !text-foreground !bg-card", TYPE_STYLE[n.type ?? ""], n.id === selected && "!ring-2 !ring-ring", selected && highlight.size > 0 && !highlight.has(n.id) && "!opacity-40"),
       selected: n.id === selected,
     }));
     const edges: Edge[] = visible.edges.map((e) => ({
-      id: e.id, source: e.source, target: e.target,
+      id: e.id, source: e.source, target: e.target, type: "smoothstep",
       label: label(e.rel_type),
       animated: e.provenance === "inferred",
       style: { strokeDasharray: e.provenance === "inferred" ? "5 4" : undefined, strokeWidth: e.id === selectedEdge ? 2.5 : 1.25, opacity: selected && highlight.size > 0 && !(highlight.has(e.source) && highlight.has(e.target)) ? 0.25 : 1 },
@@ -198,7 +200,7 @@ function Explorer({ initialNode }: { initialNode: string | null }) {
               onPaneClick={() => { setSelected(null); setSelectedEdge(null); }}
               nodesDraggable nodesConnectable={false} proOptions={{ hideAttribution: true }}
             >
-              <Background gap={20} /><Controls showInteractive={false} /><MiniMap pannable zoomable className="!hidden md:!block" />
+              <Background gap={20} /><Controls showInteractive={false} />
             </ReactFlow>
           )}
         </div>
