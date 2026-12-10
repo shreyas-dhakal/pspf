@@ -3,8 +3,10 @@ import os
 import select
 import socket
 import socketserver
+import subprocess
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 
 from app.collectors.registry import PLATFORM, verify_image_manifests
 from app.collectors.security import IMAGE_HOSTS, git_target, image_target, public_addresses, scanner
@@ -124,31 +126,107 @@ def syft_sbom(target, workdir, cancel, *, image=False):
     return raw, json.loads(raw)
 
 
+SCANNER_HOSTS = {
+    "grype.anchore.io", "toolbox-data.anchore.io", "ghcr.io", "mirror.gcr.io",
+    "pkg-containers.githubusercontent.com", "storage.googleapis.com", "release-assets.githubusercontent.com",
+}
+SCANNER_FAILURES = (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired)
+
+
 def scanner_cache_dirs():
-    from pathlib import Path
-    cache = Path(get_settings().storage_root).resolve() / "intelligence-cache"
-    return cache / "grype", cache / "trivy"
+    cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return (Path(os.getenv("GRYPE_DB_CACHE_DIR") or cache / "grype" / "db").resolve(),
+            Path(os.getenv("TRIVY_CACHE_DIR") or cache / "trivy").resolve())
 
 
-def scan_sbom(path, workdir, cancel, *, grype_required=False):
-    settings = get_settings()
+def grype_environment(cache):
+    return {"GRYPE_DB_CACHE_DIR": str(cache), "GRYPE_CHECK_FOR_APP_UPDATE": "false",
+            "GRYPE_DB_AUTO_UPDATE": "false"}
+
+
+def grype_db_status(cache, workdir, cancel=None):
+    tool = get_settings().grype_bin
+    try:
+        result = json.loads(scanner([tool, "db", "status", "-o", "json"], workdir,
+                                    cancel=cancel, environment=grype_environment(cache)))
+    except SCANNER_FAILURES:
+        return None
+    return result if isinstance(result, dict) and result.get("valid") is True else None
+
+
+def update_grype_db(cache, workdir, proxy, cancel=None):
+    tool = get_settings().grype_bin
+    cache.mkdir(parents=True, exist_ok=True)
+    try:
+        scanner([tool, "db", "update"], workdir, cancel=cancel,
+                environment={**proxy, **grype_environment(cache)})
+    except SCANNER_FAILURES as error:
+        raise RuntimeError(f"Grype vulnerability database update failed: {error}") from error
+    result = grype_db_status(cache, workdir, cancel)
+    if result is None:
+        raise RuntimeError("Grype vulnerability database is unavailable after update")
+    return result
+
+
+def trivy_db_available(cache):
+    try:
+        database = cache / "db" / "trivy.db"
+        with (cache / "db" / "metadata.json").open() as stream:
+            metadata = json.load(stream)
+        return (database.is_file() and database.stat().st_size > 0
+                and isinstance(metadata, dict) and metadata.get("Version") == 2)
+    except (OSError, ValueError):
+        return False
+
+
+def trivy_environment():
+    return {"TRIVY_DISABLE_VEX_NOTICE": "true", "TRIVY_SKIP_VERSION_CHECK": "true"}
+
+
+def ensure_trivy_db(command, cache, workdir, proxy, cancel):
+    if trivy_db_available(cache):
+        return
+    cache.mkdir(parents=True, exist_ok=True)
+    try:
+        scanner([*command, "image", "--download-db-only"], workdir, cancel=cancel,
+                environment={**proxy, **trivy_environment()})
+    except SCANNER_FAILURES as error:
+        raise RuntimeError(f"Trivy vulnerability database update failed: {error}") from error
+    if not trivy_db_available(cache):
+        raise RuntimeError("Trivy vulnerability database is unavailable after update")
+
+
+def scan_grype(path, cache, workdir, proxy, cancel):
+    if grype_db_status(cache, workdir, cancel) is None:
+        update_grype_db(cache, workdir, proxy, cancel)
+    raw = scanner([get_settings().grype_bin, f"sbom:{path}", "-o", "json"], workdir,
+                  cancel=cancel, environment={**proxy, **grype_environment(cache)})
+    result = json.loads(raw)
+    if not isinstance(result, dict) or not isinstance(result.get("matches"), list):
+        raise ValueError("Grype returned an invalid vulnerability report")
+    return result
+
+
+def scan_trivy(path, cache, workdir, proxy, cancel):
+    command = [get_settings().trivy_bin, "--cache-dir", str(cache)]
+    ensure_trivy_db(command, cache, workdir, proxy, cancel)
+    raw = scanner([*command, "sbom", "--format", "json", "--scanners", "vuln", "--offline-scan",
+                   "--skip-db-update", str(path)], workdir, cancel=cancel,
+                  environment={**proxy, **trivy_environment()})
+    result = json.loads(raw)
+    if (not isinstance(result, dict) or not isinstance(result.get("SchemaVersion"), int)
+            or not isinstance(result.get("Results", []), list)):
+        raise ValueError("Trivy returned an invalid vulnerability report")
+    return result
+
+
+def scan_sbom(path, workdir, cancel):
     grype_cache, trivy_cache = scanner_cache_dirs()
-    grype_cache.mkdir(parents=True, exist_ok=True)
-    trivy_cache.mkdir(parents=True, exist_ok=True)
     results, errors = {}, {}
-    commands = {
-        "grype": ([settings.grype_bin, f"sbom:{path}", "-o", "json"],
-                  {"GRYPE_DB_CACHE_DIR": str(grype_cache), "GRYPE_CHECK_FOR_APP_UPDATE": "false"}),
-        "trivy": ([settings.trivy_bin, "--cache-dir", str(trivy_cache), "sbom", "--format", "json",
-                   "--scanners", "vuln", "--offline-scan", str(path)], {"TRIVY_DISABLE_VEX_NOTICE": "true"}),
-    }
-    for name, (command, env) in commands.items():
-        try:
-            with connect_proxy({"grype.anchore.io", "ghcr.io", "mirror.gcr.io", "pkg-containers.githubusercontent.com",
-                                "toolbox-data.anchore.io", "storage.googleapis.com", "release-assets.githubusercontent.com"}) as proxy:
-                results[name] = json.loads(scanner(command, workdir, cancel=cancel, environment={**proxy, **env}))
-        except (RuntimeError, ValueError) as error:
-            errors[name] = str(error)
-    if grype_required and not results:
-        raise RuntimeError(f"No vulnerability scanner completed: {errors}")
+    with connect_proxy(SCANNER_HOSTS) as proxy:
+        for name, scan, cache in (("grype", scan_grype, grype_cache), ("trivy", scan_trivy, trivy_cache)):
+            try:
+                results[name] = scan(path, cache, workdir, proxy, cancel)
+            except SCANNER_FAILURES as error:
+                errors[name] = str(error)
     return results, errors

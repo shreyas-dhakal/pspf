@@ -82,3 +82,12 @@ def test_registry_disallows_alternative_layer_sources():
     validate_descriptors({"config": blob, "layers": [layer]})
     with pytest.raises(ValueError):
         validate_descriptors({"config": blob, "layers": [{**layer, "urls": ["https://127.0.0.1"]}]})
+
+
+def test_scanner_cache_paths_follow_cli_defaults(monkeypatch, tmp_path):
+    from app.collectors.tools import scanner_cache_dirs
+
+    monkeypatch.delenv("GRYPE_DB_CACHE_DIR", raising=False)
+    monkeypatch.delenv("TRIVY_CACHE_DIR", raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    assert scanner_cache_dirs() == (tmp_path / "grype" / "db", tmp_path / "trivy")
