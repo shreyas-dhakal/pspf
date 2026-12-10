@@ -1,0 +1,23 @@
+{
+  "version": "PSPF-2026-13.7",
+  "sources": [
+    "https://www.protectivesecurity.gov.au/system/files/2026-07/pspf-release-2026_6.pdf#page=81",
+    "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#page=1",
+    "https://www.cyber.gov.au/publication/managing-the-risks-of-legacy-it-practitioner-guidance",
+    "https://www.cyber.gov.au/publication/managing-the-risks-of-legacy-it-executive-guidance"
+  ],
+  "operator": "all_categories_any_criterion",
+  "categories": {
+    "A": {
+      "end_of_life": "Product has reached end of life.",
+      "out_of_support_and_extended_support": "Product is out of standard and manufacturer, vendor or developer extended support."
+    },
+    "B": {
+      "impractical_to_update_or_support": "The entity cannot practicably update or support the product.",
+      "no_longer_cost_effective": "Continued use is no longer cost-effective.",
+      "above_acceptable_risk": "The product exceeds the entity’s current acceptable risk threshold.",
+      "diminishing_business_utility": "The product’s business utility is declining.",
+      "obstructs_it_strategy": "The product impedes delivery of the entity’s IT strategies."
+    }
+  }
+}
