@@ -15,6 +15,7 @@ import { JobProgress } from "@/components/app/job-progress";
 import { EmptyState, QueryBoundary, ErrorState, LoadingBlock } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/badges";
 import { Gantt, type GanttItem } from "@/components/app/gantt";
+import Link from "next/link";
 import { api, hasRole, type Row } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useOrgMutation, useOrgQuery } from "@/lib/hooks";
@@ -115,7 +116,7 @@ function RoadmapDetail({ id }: { id: string }) {
       {sr.status != null && <div className="flex items-center gap-2 text-sm">Solver status <StatusBadge value={sr.status} /></div>}
       {nums.length > 0 ? <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">{nums.map(([k, v]) => <div key={k} className="rounded-lg border p-3"><dt className="text-xs text-muted-foreground">{label(k)}</dt><dd className="text-lg font-semibold tabular-nums">{fmtNum(v as number, 2)}</dd></div>)}</dl> : <p className="text-sm text-muted-foreground">No numeric solver metrics were recorded for this roadmap.</p>}
       <section><h3 className="mb-2 text-sm font-medium">Timeline</h3>
-        {items.length === 0 ? <EmptyState title="No scheduled projects" description="The optimiser did not schedule any projects. Check that treatment options exist and the constraints are feasible." /> : <Gantt items={items} />}
+        {items.length === 0 ? <EmptyState title="No scheduled projects — estimates unavailable" description="Only treatment options with evidence-backed estimates (effort, cost and duration) can be scheduled. Add them in Treatment Plans, approve the options, then generate the roadmap again, or relax the budget and capacity." action={{ label: "Open treatment plans", href: "/treatments" }} /> : <Gantt items={items} />}
       </section>
       <section><h3 className="mb-2 text-sm font-medium">Risk and legacy reduction forecast</h3>
         {forecast.length === 0 ? <p className="text-sm text-muted-foreground">This roadmap carries no forecast series, so none is drawn.</p> : (
@@ -146,13 +147,26 @@ function Comparison({ id }: { id: string }) {
   );
 }
 
+const NEXT: Record<string, string[]> = { candidate: ["selected", "approved"], selected: ["candidate", "approved"], approved: ["in_progress"], in_progress: ["done"], done: [] };
+
 function Projects() {
+  const { org } = useAuth();
+  const canApprove = hasRole(org?.role, "approver");
   const q = useOrgQuery<Row[]>(["roadmap-projects"], "/roadmaps/projects", { query: { page_size: 200 }, select: list });
+  const [comment, setComment] = React.useState("");
+  const move = useOrgMutation(({ id, status }: { id: string; status: string }) => api(`/roadmaps/projects/${id}`, { method: "PATCH", body: { status, comment: comment || null } }), { invalidate: [["roadmap-projects"], ["roadmap"]], success: "Project updated", onSuccess: () => setComment("") });
+  const na = <span className="text-muted-foreground" title="Add evidence-backed estimates in Treatment Plans">Unavailable</span>;
   return (
-    <QueryBoundary query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState title="No remediation projects" description="Projects are created from treatment options when a roadmap is optimised." />}>
+    <QueryBoundary query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState title="No remediation projects" description="Projects are created from proposed or approved treatment options when a roadmap is optimised." action={{ label: "Open treatment plans", href: "/treatments" }} />}>
       {(rows) => (
-        <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2 font-normal">Project</th><th className="font-normal">Cost</th><th className="font-normal">Weeks</th><th className="font-normal">Effort (expected)</th><th className="font-normal">Risk reduction</th><th className="font-normal">Legacy reduction</th><th className="font-normal">Depends on</th><th className="font-normal">Status</th></tr></thead>
-          <tbody>{rows.map((p) => <tr key={p.id} className="border-b last:border-0"><td className="p-2 font-medium">{String(p.name)}</td><td>{fmtMoney(p.cost)}</td><td>{fmtNum(p.duration_weeks)}</td><td>{fmtNum(p.effort_expected, 1)}</td><td>{fmtNum(p.risk_reduction, 2)}</td><td>{fmtNum(p.legacy_reduction)}</td><td>{asArray(p.depends_on).length || "—"}</td><td><StatusBadge value={p.status} /></td></tr>)}</tbody></table></div>)}
+        <div className="space-y-3">
+          {rows.some((p) => p.cost == null || p.duration_weeks == null || p.effort_expected == null) && <p className="rounded-md bg-muted p-2 text-sm text-muted-foreground">Some projects have estimates unavailable. Add evidence-backed estimates in <Link className="underline" href="/treatments">Treatment Plans</Link>; projects without estimates are not scheduled.</p>}
+          {canApprove && <div className="flex items-center gap-2"><Input aria-label="Comment for the next status change" className="max-w-sm" placeholder="Optional comment for the next change" value={comment} onChange={(e) => setComment(e.target.value)} /></div>}
+          <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2 font-normal">Project</th><th className="font-normal">Cost</th><th className="font-normal">Weeks</th><th className="font-normal">Effort (expected)</th><th className="font-normal">Risk reduction</th><th className="font-normal">Legacy reduction</th><th className="font-normal">Depends on</th><th className="font-normal">Status</th>{canApprove && <th className="font-normal">Move to</th>}</tr></thead>
+            <tbody>{rows.map((p) => <tr key={p.id} className="border-b last:border-0"><td className="p-2 font-medium">{String(p.name)}</td><td>{p.cost == null ? na : fmtMoney(p.cost)}</td><td>{p.duration_weeks == null ? na : fmtNum(p.duration_weeks)}</td><td>{p.effort_expected == null ? na : fmtNum(p.effort_expected, 1)}</td><td>{p.risk_reduction == null ? na : fmtNum(p.risk_reduction, 2)}</td><td>{fmtNum(p.legacy_reduction)}</td><td>{asArray(p.depends_on).length || "—"}</td><td><StatusBadge value={p.status} /></td>
+              {canApprove && <td>{(NEXT[String(p.status)] ?? []).length === 0 ? <span className="text-muted-foreground">—</span> : <span className="flex flex-wrap gap-1">{NEXT[String(p.status)].map((n) => <Button key={n} size="xs" variant="outline" disabled={move.isPending} onClick={() => move.mutate({ id: p.id, status: n })}>{label(n)}</Button>)}</span>}</td>}</tr>)}</tbody></table></div>
+          <p className="text-xs text-muted-foreground">Approving a project requires its treatment options to be approved first; the server enforces valid transitions.</p>
+        </div>)}
     </QueryBoundary>
   );
 }

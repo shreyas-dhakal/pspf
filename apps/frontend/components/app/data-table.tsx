@@ -50,6 +50,8 @@ export interface DataTableProps<T extends { id: string }> {
   onRowClick?: (row: T) => void;
   defaultHidden?: string[];
   storageKey?: string;
+  /** Server-side sorting: sort state is owned by the caller and applied by the API, not within the loaded page. */
+  manualSort?: { state: SortingState; onChange: (s: SortingState) => void };
 }
 
 export function DataTable<T extends { id: string }>({
@@ -74,8 +76,14 @@ export function DataTable<T extends { id: string }>({
   onRowClick,
   defaultHidden,
   storageKey,
+  manualSort,
 }: DataTableProps<T>) {
-  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [localSorting, setLocalSorting] = React.useState<SortingState>([]);
+  const sorting = manualSort ? manualSort.state : localSorting;
+  const setSorting = React.useCallback((u: SortingState | ((p: SortingState) => SortingState)) => {
+    if (manualSort) manualSort.onChange(typeof u === "function" ? u(manualSort.state) : u);
+    else setLocalSorting(u);
+  }, [manualSort]);
   const [visibility, setVisibility] = React.useState<VisibilityState>(() => {
     const base = Object.fromEntries((defaultHidden ?? []).map((k) => [k, false]));
     if (!storageKey) return base;
@@ -137,7 +145,7 @@ export function DataTable<T extends { id: string }>({
     onRowSelectionChange: setSelection,
     getRowId: (r) => r.id,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
+    ...(manualSort ? { manualSorting: true, enableSortingRemoval: true } : { getSortedRowModel: getSortedRowModel() }),
     enableRowSelection: !!bulk,
   });
 
@@ -270,7 +278,7 @@ export function DataTable<T extends { id: string }>({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
             {total.toLocaleString()} {total === 1 ? "record" : "records"}
-            {sorting.length > 0 && " · sorted within this page"}
+            {sorting.length > 0 && !manualSort && " · sorted within this page"}
           </span>
           <div className="flex items-center gap-2">
             {onPageSizeChange && (

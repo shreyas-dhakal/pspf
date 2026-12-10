@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { EmptyState, ErrorState, LoadingRows, QueryBoundary } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/badges";
 import { KeyValues } from "@/components/app/key-values";
+import { MemberSelect } from "@/components/app/owner";
 import { api, hasRole, type Row } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useOrgMutation, useOrgQuery } from "@/lib/hooks";
@@ -112,7 +113,7 @@ function TreeItem({ node, depth, selected, onSelect, forceOpen }: { node: Req; d
 }
 
 function RequirementPanel({ id }: { id: string | null }) {
-  const { org, me } = useAuth();
+  const { org } = useAuth();
   const q = useOrgQuery<Row>(["policy-requirement", id], id ? `/policies/requirements/${id}` : null);
   const [status, setStatus] = React.useState("");
   const [just, setJust] = React.useState("");
@@ -160,10 +161,10 @@ function RequirementPanel({ id }: { id: string | null }) {
                     <SelectTrigger size="sm" className="w-full" aria-label="New status"><SelectValue placeholder="Select status">{(v: string) => (v ? label(v) : "Select status")}</SelectValue></SelectTrigger>
                     <SelectContent>{(next.length ? next : REQUIREMENT_STATUS).map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
                   </Select>
-                  <Label htmlFor="rq-owner" className="text-xs">Responsible owner (user ID, optional)</Label>
-                  <div className="flex gap-2"><Input id="rq-owner" value={owner} onChange={(e) => setOwner(e.target.value)} aria-invalid={!!owner && !isUuid(owner)} />{me && <Button type="button" size="sm" variant="outline" onClick={() => setOwner(me.id)}>Me</Button>}</div>
+                  <Label htmlFor="rq-owner" className="text-xs">Responsible owner (optional)</Label>
+                  <MemberSelect id="rq-owner" value={owner} onChange={setOwner} />
                   <Label htmlFor="rq-just" className="text-xs">Justification</Label><Textarea id="rq-just" rows={2} value={just} onChange={(e) => setJust(e.target.value)} />
-                  <Button size="sm" type="submit" disabled={!status || (!!owner && !isUuid(owner)) || save.isPending}>Record</Button>
+                  <Button size="sm" type="submit" disabled={!status || save.isPending}>Record</Button>
                 </form>
                 <form className="space-y-2 rounded-lg bg-muted/40 p-3" onSubmit={(e) => { e.preventDefault(); link.mutate(); }}>
                   <h3 className="text-sm font-medium">Link existing evidence</h3>

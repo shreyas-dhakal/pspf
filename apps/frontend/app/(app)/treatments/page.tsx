@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { PageHeader } from "@/components/app/page-header";
 import { ResourceTable, type ColumnSpec } from "@/components/app/resource-table";
 import { TreatmentSheet } from "@/components/app/treatment-sheet";
+import { MemberName } from "@/components/app/owner";
 import { StatusBadge } from "@/components/app/badges";
 import type { Row } from "@/lib/api";
 import { TREATMENT_KINDS, TREATMENT_STATUS } from "@/lib/enums";
@@ -17,12 +18,12 @@ const COLUMNS: ColumnSpec[] = [
   { key: "kind", header: "Option", kind: "badge" },
   { key: "description", header: "Description" },
   { key: "status", header: "Status", kind: "badge" },
-  { key: "effort_expected", header: "Effort (days)", kind: "num" },
+  { key: "effort_expected", header: "Effort (days)", render: (r) => (r.effort_expected == null ? <span className="text-muted-foreground" title="Add evidence-backed estimates in the option detail">Estimates unavailable</span> : <span className="tabular-nums">{fmtNum(r.effort_expected, 1)}</span>) },
   { key: "cost_low", header: "Cost low", kind: "num", hidden: true },
   { key: "cost_high", header: "Cost high", kind: "num", hidden: true },
-  { key: "expected_risk_reduction", header: "Risk reduction", kind: "num" },
+  { key: "expected_risk_reduction", header: "Risk reduction", render: (r) => (r.expected_risk_reduction == null ? <span className="text-muted-foreground">Unavailable</span> : <span className="tabular-nums">{fmtNum(r.expected_risk_reduction, 2)}</span>) },
   { key: "eliminates_legacy", header: "Eliminates legacy", kind: "bool" },
-  { key: "owner_id", header: "Owner", kind: "mono" },
+  { key: "owner_id", header: "Owner", render: (r) => <MemberName id={r.owner_id as string | null} /> },
   { key: "due_date", header: "Due", kind: "date" },
   { key: "generated_by", header: "Source", kind: "badge", hidden: true },
 ];

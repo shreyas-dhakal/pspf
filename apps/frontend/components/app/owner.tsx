@@ -30,3 +30,33 @@ export function OwnerSelect({ value, onChange, id, disabled }: { value: string; 
     </Select>
   );
 }
+
+/** Organisation members (users), from `GET /organisations/members`. Used wherever the API wants a user id. */
+export function useMembers() {
+  return useOrgQuery<Row[]>(["members"], "/organisations/members", { staleTime: 60_000, select: (r) => asArray<Row>((r as { items?: unknown })?.items ?? r) });
+}
+
+export function memberLabel(m: Row | undefined, fallback: string) {
+  if (!m) return fallback;
+  return String(m.display_name || m.email);
+}
+
+export function MemberName({ id }: { id: string | null | undefined }) {
+  const members = useMembers();
+  if (!id) return <span className="text-muted-foreground">Unassigned</span>;
+  const m = members.data?.find((x) => x.id === id);
+  return <span>{m ? memberLabel(m, id) : <span className="font-mono text-xs">{id.slice(0, 8)}</span>}</span>;
+}
+
+export function MemberSelect({ value, onChange, id, disabled }: { value: string; onChange: (v: string) => void; id?: string; disabled?: boolean }) {
+  const members = useMembers();
+  return (
+    <Select value={value || "__none"} onValueChange={(v) => onChange(!v || v === "__none" ? "" : v)} disabled={disabled}>
+      <SelectTrigger id={id} className="w-full" aria-label="Responsible owner"><SelectValue>{(v: string) => (v && v !== "__none" ? memberLabel(members.data?.find((m) => m.id === v), v) : "Unassigned")}</SelectValue></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="__none">Unassigned</SelectItem>
+        {members.data?.map((m) => <SelectItem key={String(m.id)} value={String(m.id)}>{memberLabel(m, String(m.id))} · {String(m.role)}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}

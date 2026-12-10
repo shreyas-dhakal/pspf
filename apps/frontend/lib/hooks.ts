@@ -65,6 +65,8 @@ export function useOrgMutation<TVars = void, TRes = unknown>(
 }
 
 /** Poll a background job until it reaches a terminal state. Pass `null` to idle. */
+const toasted = new Set<string>();
+
 export function useJob(jobId: string | null | undefined, onDone?: (job: Job) => void) {
   const { org } = useAuth();
   const qc = useQueryClient();
@@ -83,6 +85,12 @@ export function useJob(jobId: string | null | undefined, onDone?: (job: Job) => 
   React.useEffect(() => {
     if (job && JOB_TERMINAL.includes(job.status) && doneRef.current !== job.id) {
       doneRef.current = job.id;
+      if (!toasted.has(job.id)) {
+        toasted.add(job.id);
+        const name = job.kind.replace(/[._]/g, " ");
+        if (job.status === "succeeded") toast.success(`Job finished: ${name}`, { description: job.message ?? undefined });
+        else if (job.status === "failed") toast.error(`Job failed: ${name}`, { description: job.error ?? job.message ?? undefined });
+      }
       qc.invalidateQueries({ queryKey: ["org", org?.id], predicate: (x) => x.queryKey[2] !== "job" });
       onDone?.(job);
     }

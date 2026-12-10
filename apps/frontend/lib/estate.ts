@@ -52,3 +52,40 @@ export function useEstate(opts: { enabled?: boolean } = {}) {
     },
   });
 }
+
+export interface TrendPoint { at: string; label: string; [rating: string]: number | string }
+
+/**
+ * Residual-risk trend rebuilt from the append-only assessment history of each risk scenario
+ * (`GET /assessments/history`). At each assessment time every scenario carries forward its latest rating.
+ */
+export function useRiskTrend() {
+  const { org, scope } = useAuth();
+  return useQuery<{ points: TrendPoint[]; scenarios: number; truncated: boolean }, ApiError>({
+    queryKey: ["org", org?.id, "risk-trend", scope?.id ?? null],
+    enabled: !!org,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const risks = await fetchAll("/risks", { scope_id: scope?.id }, 1, signal);
+      const subset = risks.items.slice(0, 40);
+      const histories = await Promise.all(subset.map(async (r) => ({ id: String(r.id), rows: toPage<Row>(await api("/assessments/history", { query: { target_type: "risk", target_id: String(r.id), page_size: 200 }, signal }), 1, 200).items })));
+      const events: { t: number; id: string; rating: string }[] = [];
+      for (const h of histories) for (const a of h.rows) events.push({ t: Date.parse(String(a.created_at)), id: h.id, rating: String(a.residual_rating ?? "undetermined") });
+      events.sort((a, b) => a.t - b.t);
+      const current = new Map<string, string>();
+      const points: TrendPoint[] = [];
+      for (const e of events) {
+        current.set(e.id, e.rating);
+        const counts: Record<string, number> = {};
+        for (const v of current.values()) counts[v] = (counts[v] ?? 0) + 1;
+        const at = new Date(e.t).toISOString();
+        const label = new Date(e.t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+        const last = points[points.length - 1];
+        const pt = { at, label, ...counts } as TrendPoint;
+        if (last && last.label === label) points[points.length - 1] = pt; else points.push(pt);
+      }
+      return { points, scenarios: subset.length, truncated: risks.truncated || risks.items.length > subset.length };
+    },
+  });
+}

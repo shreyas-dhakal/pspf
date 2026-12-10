@@ -41,7 +41,7 @@ const EVIDENCE_COLS: ColumnSpec[] = [
   { key: "verification_status", header: "Verification", kind: "badge" }, { key: "collected_at", header: "Collected", kind: "datetime" },
 ];
 const HISTORY_COLS: ColumnSpec[] = [
-  { key: "taken_at", header: "Snapshot taken", kind: "datetime" }, { key: "asset", header: "Observed change (inventory diff)", render: (r) => <code className="text-xs">{JSON.stringify(r.asset)}</code> },
+  { key: "taken_at", header: "Snapshot taken", kind: "datetime" }, { key: "asset.name", header: "Name" }, { key: "asset.type", header: "Type", kind: "badge" }, { key: "asset.version", header: "Version", kind: "mono" }, { key: "asset.deployment_state", header: "Deployment", kind: "badge" }, { key: "asset.attributes.manifests", header: "Manifests", kind: "list" },
 ];
 
 export default function AssetDetailPage() {

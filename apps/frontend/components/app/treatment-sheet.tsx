@@ -14,6 +14,7 @@ import { Field } from "@/components/app/field";
 import { EmptyState } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/badges";
 import { KeyValues } from "@/components/app/key-values";
+import { MemberSelect, MemberName } from "@/components/app/owner";
 import { api, hasRole, type Row } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useOrgMutation, useOrgQuery } from "@/lib/hooks";
@@ -22,18 +23,9 @@ import { isUuid, parseIds } from "@/lib/ids";
 
 type Obj = Record<string, unknown>;
 
-/** Owner selection: the API requires a user id that is a member of the organisation. */
+/** Owner selection: organisation members only (the API rejects non-members). */
 function OwnerInput({ id, value, onChange, disabled }: { id: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
-  const { me } = useAuth();
-  return (
-    <div className="space-y-1">
-      <div className="flex gap-2">
-        <Input id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder="User ID (UUID)" aria-invalid={!!value && !isUuid(value)} />
-        {me && <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onChange(me.id)}>Me</Button>}
-      </div>
-      {value && !isUuid(value) && <p role="alert" className="text-xs text-destructive">Enter a valid user ID.</p>}
-    </div>
-  );
+  return <MemberSelect id={id} value={value} onChange={onChange} disabled={disabled} />;
 }
 
 export function TreatmentSheet({ row, onClose }: { row: Row | null; onClose: () => void }) {
@@ -130,7 +122,7 @@ export function TreatmentSheet({ row, onClose }: { row: Row | null; onClose: () 
                 <Field id="e-owner" label="Responsible owner" className="sm:col-span-2"><OwnerInput id="e-owner" value={f.owner_id ?? ""} onChange={set("owner_id")} disabled={!canEdit} /></Field>
                 <Field id="e-due" label="Due date"><Input id="e-due" type="date" disabled={!canEdit} value={f.due_date ?? ""} onChange={(e) => set("due_date")(e.target.value)} /></Field>
                 {orderErr && <p role="alert" className="text-xs text-destructive sm:col-span-3">{orderErr}</p>}
-                {canEdit && <div className="sm:col-span-3"><Button type="submit" size="sm" disabled={save.isPending || bad.length > 0 || !!orderErr || parsed.invalid.length > 0 || needsEvidence || (!!f.owner_id && !isUuid(f.owner_id))}>Save changes</Button></div>}
+                {canEdit && <div className="sm:col-span-3"><Button type="submit" size="sm" disabled={save.isPending || bad.length > 0 || !!orderErr || parsed.invalid.length > 0 || needsEvidence || false}>Save changes</Button></div>}
               </form>
             </TabsContent>
 
@@ -163,7 +155,7 @@ function NewActionDialog({ open, onOpenChange, treatmentId }: { open: boolean; o
           <Field id="na-o" label="Responsible owner"><OwnerInput id="na-o" value={owner} onChange={setOwner} /></Field>
           <Field id="na-due" label="Due date"><Input id="na-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
         </div>
-        <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button disabled={!description.trim() || (!!owner && !isUuid(owner)) || m.isPending} onClick={() => m.mutate()}>Add</Button></DialogFooter></DialogContent>
+        <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button disabled={!description.trim() || false || m.isPending} onClick={() => m.mutate()}>Add</Button></DialogFooter></DialogContent>
     </Dialog>
   );
 }
@@ -174,7 +166,7 @@ function ActionRow({ action, treatmentId, canEdit }: { action: Row; treatmentId:
   return (
     <li className="space-y-2 rounded-lg border p-3 text-sm">
       <div className="flex items-start justify-between gap-2"><span>{String(action.description)}</span><StatusBadge value={action.status} /></div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>Due {fmtDate(action.due_date)}</span><span>Owner {action.owner_id ? String(action.owner_id).slice(0, 8) : "unassigned"}</span>{action.verification_evidence_id ? <span className="flex items-center gap-1"><Paperclip className="size-3" /> verified with evidence {String(action.verification_evidence_id).slice(0, 8)}</span> : <span>No verification evidence</span>}</div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>Due {fmtDate(action.due_date)}</span><span>Owner <MemberName id={action.owner_id as string | null} /></span>{action.verification_evidence_id ? <span className="flex items-center gap-1"><Paperclip className="size-3" /> verified with evidence {String(action.verification_evidence_id).slice(0, 8)}</span> : <span>No verification evidence</span>}</div>
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
           <Select value={String(action.status ?? "")} onValueChange={(v) => { if (!v) return; if (v === "verified") setVerify(true); else upd.mutate(v); }}>
