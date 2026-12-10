@@ -8,7 +8,7 @@ from app.collectors.api_support import Analyst, Database, Page, PageSize, Viewer
 from app.engines.normalisation.identity import ASSET_TYPES, Observation
 from app.engines.normalisation.store import (evidence_ids, lock_org, pagination, require_owned, row_dict, scoped,
                                              upsert_asset)
-from app.models import AssessmentScope, Asset, LifecycleRecord, ScanSnapshot, SoftwareComponent, VulnerabilityFinding
+from app.models import AssessmentScope, Asset, Host, LifecycleRecord, ScanSnapshot, SoftwareComponent, VulnerabilityFinding
 
 router = APIRouter()
 
@@ -48,6 +48,20 @@ def coverage(ctx: Viewer, db: Database, scope_id: uuid.UUID | None = None):
         "unverified_observations": sum(count for states in counts.values() for state, count in states.items()
                                        if state != "observed_deployed"),
     }
+
+
+@router.get("/hosts")
+def hosts(ctx: Viewer, db: Database, page: Page = 1, page_size: PageSize = 50, scope_id: uuid.UUID | None = None):
+    org = ctx.organisation_id
+    query = scoped(Asset, org).where(Asset.asset_type.in_(["server", "virtual_machine"]))
+    if scope_id:
+        query = query.where(Asset.scope_id == scope_id)
+
+    def host_details(asset):
+        host = db.scalar(scoped(Host, org).where(Host.asset_id == asset.id))
+        return {**row_dict(asset), "host": row_dict(host) if host else None}
+
+    return pagination(db, query.order_by(Asset.name, Asset.id), page, page_size, host_details)
 
 
 @router.post("", status_code=201)

@@ -56,6 +56,8 @@ def upsert_asset(db, org, observation, *, scope_id=None, source_identifier, coll
         parent = owned(db, Asset, org, observation.parent_asset_id)
         if parent is None:
             raise ValueError("Parent asset is unavailable")
+    if parent and parent.scope_id != scope_id:
+        raise ValueError("Parent asset belongs to a different assessment scope")
     package = PackageURL.from_string(observation.purl) if observation.purl else None
     version = observation.version or (package.version if package else None)
     if package and package.version and observation.version and observation.version != package.version:

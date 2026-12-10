@@ -2,7 +2,6 @@ import csv
 import io
 import json
 import tomllib
-from pathlib import Path, PurePosixPath
 
 from packageurl import PackageURL
 
@@ -49,6 +48,8 @@ def cyclone_components(document):
     while pending:
         item = pending.pop()
         pending.extend(item.get("components", []))
+        if item.get("type") == "file":
+            continue
         if len(output) >= MAX_ROWS:
             raise ValueError("SBOM exceeds component limit")
         location = [prop["value"] for prop in item.get("properties", [])

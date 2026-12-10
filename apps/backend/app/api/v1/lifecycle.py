@@ -9,7 +9,7 @@ from sqlalchemy import or_, select
 from app.collectors.api_support import Admin, Analyst, Database, Idempotency, Page, PageSize, Viewer, discovery_job
 from app.core.evidence import record_evidence
 from app.engines.normalisation.store import evidence_ids, pagination, require_owned, row_dict, scoped
-from app.models import Asset, Evidence, LifecycleRecord, SourceFreshness, TechnologyProduct, VendorSupportRecord
+from app.models import Asset, Evidence, LifecycleRecord, VendorSupportRecord
 
 router = APIRouter()
 
@@ -50,9 +50,12 @@ def lifecycle_detail(db, org, record, asset):
         or_(VendorSupportRecord.start_date.is_(None), VendorSupportRecord.start_date <= today),
         or_(VendorSupportRecord.end_date.is_(None), VendorSupportRecord.end_date >= today),
     ))
-    return {**row_dict(record), "asset_name": asset.name, "installed_version": asset.version,
+    refs = evidence_ids(db, org, "lifecycle_record", record.id)
+    source = db.scalar(scoped(Evidence, org).where(Evidence.id.in_([uuid.UUID(ref) for ref in refs])).limit(1)) if refs else None
+    installed = (source.content or {}).get("installed_version") if source else asset.version if record.is_current else None
+    return {**row_dict(record), "asset_name": asset.name, "installed_version": installed,
             "support_records": [row_dict(row) for row in entitlements] if record.is_current else [],
-            "evidence_ids": evidence_ids(db, org, "lifecycle_record", record.id)}
+            "evidence_ids": refs}
 
 
 def lifecycle_query(org):

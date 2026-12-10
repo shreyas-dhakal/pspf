@@ -1,9 +1,11 @@
+import uuid
+
 from sqlalchemy import select
 
 from app.core.evidence import record_evidence
 from app.engines.legacy_classification.rules import classify, definition
 from app.engines.normalisation.store import evidence_ids, scoped
-from app.models import Evidence, ExtractedContextItem, LegacyClassification, LifecycleRecord
+from app.models import Evidence, ExtractedContextItem, LegacyClassification, LifecycleRecord, PolicyFramework, PolicyVersion
 
 
 def recompute(db, org, asset, context_items):
@@ -31,7 +33,6 @@ def recompute(db, org, asset, context_items):
             value = {"true": True, "false": False}.get(value)
         if key not in accepted or not isinstance(value, bool):
             continue
-        import uuid
         try:
             requested = {uuid.UUID(str(ref)) for ref in item.evidence_ids}
         except (ValueError, TypeError):
@@ -49,19 +50,24 @@ def recompute(db, org, asset, context_items):
         else:
             values[key] = value
     state, criteria, missing = classify(values, conflicts, provenance)
+    version = db.scalar(select(PolicyVersion.id).join(PolicyFramework, PolicyVersion.framework_id == PolicyFramework.id)
+                        .where(PolicyFramework.key == "pspf-direction-002-2026", PolicyVersion.version == "2026-09"))
     current = db.scalar(scoped(LegacyClassification, org).where(
         LegacyClassification.asset_id == asset.id, LegacyClassification.is_current).with_for_update())
+    if current and current.criteria == criteria and current.policy_version_id == version:
+        return current
     if current:
         current.is_current = False
     categories = definition()["categories"]
     explanation = " | ".join(f"{label}: " + ", ".join(f"{key}={criteria[key]['value']}" for key in group)
                              for label, group in categories.items())
-    row = LegacyClassification(organisation_id=org, asset_id=asset.id, state=state, criteria=criteria,
+    row = LegacyClassification(organisation_id=org, asset_id=asset.id, policy_version_id=version, state=state, criteria=criteria,
                                explanation=explanation, missing_information=missing)
     db.add(row)
     db.flush()
     record_evidence(db, organisation_id=org, source_type="policy",
                     source_identifier=definition()["version"], source_location=definition()["sources"][0],
+                    source_version=definition()["version"],
                     collector="legacy_classification", kind="inference",
                     content={"asset_id": str(asset.id), "state": state, "criteria": criteria},
                     reference_ids=sorted({ref for refs in provenance.values() for ref in refs}),

@@ -135,6 +135,8 @@ def resolve_asset(db, org, asset, catalog, product_cache):
                "source_conflict": conflict, "verified_at": fetched_at or (datetime.now(UTC) if support_active else None)}
     current = db.scalar(scoped(LifecycleRecord, org).where(
         LifecycleRecord.asset_id == asset.id, LifecycleRecord.is_current).with_for_update())
+    if current and current.product_id == asset.product_id and all(getattr(current, key) == value for key, value in details.items()):
+        return current
     if current:
         current.is_current = False
     record = LifecycleRecord(organisation_id=org, asset_id=asset.id, product_id=asset.product_id, **details)
@@ -144,7 +146,8 @@ def resolve_asset(db, org, asset, catalog, product_cache):
         record_evidence(db, organisation_id=org, source_type="lifecycle",
                         source_identifier=f"lifecycle:{slug or asset.id}:{asset.version or ''}",
                         source_location=f"https://endoflife.date/{slug}" if slug else None,
-                        collector="lifecycle", content={"release": cycle, "installed_version": asset.version,
+                        collector="lifecycle", source_version=asset.version,
+                        content={"release": cycle, "installed_version": asset.version,
                                                        "entitlements": [{"id": str(row.id), "provider": row.provider,
                                                                          "type": row.entitlement,
                                                                          "evidence_id": str(row.evidence_id)}

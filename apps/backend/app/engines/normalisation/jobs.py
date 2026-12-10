@@ -54,12 +54,12 @@ def asset_list(ctx):
     return list(ctx.db.scalars(query))
 
 
-def target_snapshot(ctx, name, tool, assets, findings=None):
+def target_snapshot(ctx, name, tool, assets, findings=None, methods=None):
     scan = ScanJob(organisation_id=ctx.organisation_id, job_id=ctx.job.id, scope_id=ctx.job.scope_id,
                    tool=tool, target=name[:1024])
     ctx.db.add(scan)
     ctx.db.flush()
-    return create_snapshot(ctx.db, ctx.organisation_id, scan, name, assets, findings)
+    return create_snapshot(ctx.db, ctx.organisation_id, scan, name, assets, findings, methods)
 
 
 def result_for(snapshot, errors=None):
@@ -202,7 +202,7 @@ def _run_import(ctx):
     matches = [*grype_matches(scans.get("grype", {})), *trivy_matches(scans.get("trivy", {}))]
     grouped = gather(db, matches_to_assets(assets, matches)) if scans else {}
     findings = observation_rows(grouped) if scans else None
-    snapshot = target_snapshot(ctx, source_key, common["collector"], assets, findings)
+    snapshot = target_snapshot(ctx, source_key, common["collector"], assets, findings, sorted(scans))
     if grouped:
         record_findings(db, org, snapshot, grouped, findings)
     summary = result_for(snapshot, errors)
@@ -303,7 +303,7 @@ def _refresh_vulnerabilities(ctx):
         if assessed_count and not failed:
             source.last_success_at = source.last_attempt_at
         source.detail = None
-    snapshot = target_snapshot(ctx, key, "osv", assets, observations)
+    snapshot = target_snapshot(ctx, key, "osv", assets, observations, ["osv"])
     record_findings(db, org, snapshot, grouped, observations)
     check_cancel(ctx)
     db.commit()

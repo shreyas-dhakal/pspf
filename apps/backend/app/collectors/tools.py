@@ -1,19 +1,33 @@
 import json
+import os
 import select
 import socket
 import socketserver
 import threading
 from contextlib import contextmanager
 
+from app.collectors.registry import PLATFORM, verify_image_manifests
 from app.collectors.security import IMAGE_HOSTS, git_target, image_target, public_addresses, scanner
 from app.core.config import get_settings
 
 
 @contextmanager
-def connect_proxy(allowed_hosts):
+def connect_proxy(allowed_hosts, byte_limit=12 * 1024**3):
     """Allow HTTPS tunnels only to configured hosts, connected by validated IP."""
+    capacity = threading.BoundedSemaphore(16)
+    counter = threading.Lock()
+    transferred = 0
+
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
+            if capacity.acquire(blocking=False):
+                try:
+                    self.tunnel()
+                finally:
+                    capacity.release()
+
+        def tunnel(self):
+            nonlocal transferred
             self.request.settimeout(15)
             line = self.rfile.readline(4097).decode("ascii", errors="replace").split()
             if len(line) != 3 or line[0] != "CONNECT" or line[2] not in {"HTTP/1.0", "HTTP/1.1"}:
@@ -48,6 +62,10 @@ def connect_proxy(allowed_hosts):
                             data = client.recv(65536)
                             if not data:
                                 return
+                            with counter:
+                                transferred += len(data)
+                                if transferred > byte_limit:
+                                    return
                             (remote if client is self.request else self.request).sendall(data)
             except (OSError, ValueError):
                 return
@@ -74,9 +92,15 @@ def clone_repository(url, workdir, cancel):
            "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
            "-c", f"http.curloptResolve={host}:443:{resolution}"]
     env = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_TEMPLATE_DIR": "/dev/null"}
-    with connect_proxy({host}) as proxy:
+    auth_key = "GIT_IMPORT_AUTH_" + host.upper().replace(".", "_").replace("-", "_")
+    auth = os.getenv(auth_key)
+    with connect_proxy({host}, get_settings().max_upload_mb * 1024**2) as proxy:
+        clone_env = {**env, **proxy}
+        if auth:
+            clone_env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.https://{host}/.extraHeader",
+                              "GIT_CONFIG_VALUE_0": f"Authorization: {auth}"})
         scanner([*git, "-c", f"http.proxy={proxy['HTTPS_PROXY']}", "clone", "--bare", "--depth=1",
-                 "--no-tags", "--template=", "--", url, str(repo)], workdir, environment=env, cancel=cancel)
+                 "--no-tags", "--template=", "--", url, str(repo)], workdir, environment=clone_env, cancel=cancel)
     scanner([*git, "-C", str(repo), "archive", "--format=zip", "--output", str(archive), "HEAD"],
             workdir, environment=env, cancel=cancel)
     return archive
@@ -85,9 +109,17 @@ def clone_repository(url, workdir, cancel):
 def syft_sbom(target, workdir, cancel, *, image=False):
     tool = get_settings().syft_bin
     env = {"SYFT_CHECK_FOR_APP_UPDATE": "false"}
-    with connect_proxy(IMAGE_HOSTS if image else set()) as proxy:
-        source = f"registry:{image_target(target)}" if image else f"dir:{target}"
-        raw = scanner([tool, "scan", source, "-o", "cyclonedx-json"], workdir, cancel=cancel,
+    image_limit = get_settings().max_archive_expanded_mb * 1024**2
+    with connect_proxy(IMAGE_HOSTS if image else set(), image_limit) as proxy:
+        flags = []
+        if image:
+            reference = image_target(target)
+            verify_image_manifests(reference, proxy["HTTPS_PROXY"])
+            source = f"registry:{reference}"
+            flags = ["--platform", PLATFORM]
+        else:
+            source = f"dir:{target}"
+        raw = scanner([tool, "scan", source, *flags, "-o", "cyclonedx-json"], workdir, cancel=cancel,
                       environment={**env, **proxy})
     return raw, json.loads(raw)
 

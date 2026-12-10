@@ -57,7 +57,7 @@ def canonical_key(observation, instance):
         identity = package_identity(observation.purl)
     elif observation.cpe:
         parts = re.split(r"(?<!\\):", observation.cpe.lower())
-        keep = 5 if parts[1] == "2.3" else 3
+        keep = 5 if parts[1] == "2.3" else 4
         identity = ":".join(parts[:keep])
     else:
         identity = f"{(observation.vendor or '').casefold()}:{observation.name.casefold()}"
@@ -73,8 +73,10 @@ def canonical_key(observation, instance):
                     release = list(parsed.release)
                     while len(release) > 1 and release[-1] == 0:
                         release.pop()
-                    normalized = Version(".".join(map(str, release)))
-                    version = parsed.public.replace(parsed.base_version, str(normalized), 1) if not parsed.epoch else str(parsed)
+                    normalized = ".".join(map(str, release))
+                    if parsed.epoch:
+                        normalized = f"{parsed.epoch}!{normalized}"
+                    version = normalized + parsed.public.removeprefix(parsed.base_version)
                     if parsed.local:
                         version += "+" + parsed.local
                 except InvalidVersion:
@@ -91,6 +93,8 @@ def semver(value):
     if not match:
         raise ValueError("Not a semantic version")
     pre = match[4]
+    if pre and any(not label or (label.isdigit() and len(label) > 1 and label.startswith("0")) for label in pre.split(".")):
+        raise ValueError("Not a semantic version")
     labels = tuple((0, int(label)) if label.isascii() and label.isdigit() else (1, label)
                    for label in pre.split(".")) if pre else ()
     return (int(match[1]), int(match[2]), int(match[3]), pre is None, labels)
