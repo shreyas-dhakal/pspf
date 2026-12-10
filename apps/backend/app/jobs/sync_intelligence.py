@@ -10,11 +10,11 @@ from sqlalchemy import String, select
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.engines.lifecycle.client import freshness, lifecycle_data
-from app.engines.normalisation.store import lock_org
+from app.engines.normalisation.store import dispatch_job, lock_org
 from app.engines.vulnerability.feeds import feed_update, sync_epss, sync_grype, sync_kev, sync_nvd
 from app.engines.vulnerability.store import lock_vulnerabilities
-from app.jobs.celery_app import celery_app, create_job, enqueue
-from app.models import DataSource, Job, Organisation, SourceFreshness
+from app.jobs.celery_app import celery_app, create_job
+from app.models import Asset, DataSource, Job, Organisation, SourceFreshness
 
 
 def refresh_lifecycle_catalogue(db, force):
@@ -37,7 +37,8 @@ def refresh_lifecycle_catalogue(db, force):
 
 def schedule_assessments(force=False):
     with SessionLocal() as db:
-        organisation_ids = list(db.scalars(select(Organisation.id).order_by(Organisation.id)))
+        organisation_ids = list(db.scalars(select(Organisation.id).where(
+            Organisation.id.in_(select(Asset.organisation_id).where(Asset.status != "retired"))).order_by(Organisation.id)))
     counts = {}
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M" if force else "%Y-%m-%d")
     for org in organisation_ids:
@@ -45,8 +46,7 @@ def schedule_assessments(force=False):
             with SessionLocal() as db:
                 lock_org(db, org)
                 job = create_job(db, org, kind, idempotency_key=f"daily:{kind}:{stamp}")
-                if job.status == "queued" and not job.celery_task_id:
-                    enqueue(job)
+                if dispatch_job(org, job.id):
                     counts[kind] = counts.get(kind, 0) + 1
     return counts
 

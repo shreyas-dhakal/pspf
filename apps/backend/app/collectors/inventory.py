@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import tomllib
+from itertools import islice
 
 from packageurl import PackageURL
 
@@ -21,7 +22,8 @@ def read_inventory(path, kind):
             reader = csv.DictReader(stream)
             if not reader.fieldnames or "name" not in reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
                 raise ValueError("CSV requires a unique header containing name")
-            rows = [{key: value for key, value in row.items() if value not in ("", None)} for row in reader]
+            rows = [{key: value for key, value in row.items() if value not in ("", None)}
+                    for row in islice(reader, MAX_ROWS + 1)]
             for row in rows:
                 for key in ("attributes", "locations", "licenses"):
                     if key in row:

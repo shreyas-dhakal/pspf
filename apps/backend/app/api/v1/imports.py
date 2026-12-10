@@ -7,15 +7,14 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
-from app.collectors.api_support import Analyst, Database, Idempotency, Viewer, discovery_job, request_digest
+from app.collectors.api_support import Analyst, Database, Idempotency, Page, PageSize, Viewer, request_digest
 from app.collectors.security import git_target, image_target
 from app.core.config import get_settings
 from app.engines.normalisation.identity import Observation
 from app.engines.normalisation.jobs import storage_dir
-from app.engines.normalisation.store import lock_org, owned, require_owned, scoped
-from app.jobs.celery_app import create_job, enqueue
+from app.engines.normalisation.store import dispatch_job, lock_org, owned, pagination, require_owned, scoped
+from app.jobs.celery_app import create_job
 from app.models import AssessmentScope, Asset, DataSource, Job
 
 router = APIRouter()
@@ -56,8 +55,8 @@ def register_import(db, ctx, kind, name, digest, config, key, scope_id, storage_
             raise HTTPException(409, "Idempotency key was used for a different import")
         if storage_key:
             (storage_dir(org) / storage_key).unlink(missing_ok=True)
-        if not existing.celery_task_id and existing.status == "queued":
-            enqueue(existing)
+        db.commit()
+        dispatch_job(org, existing.id)
         return {"job_id": str(existing.id)}
     source = DataSource(organisation_id=org, scope_id=scope_id, kind=kind, name=name,
                         content_hash=digest, config=config, storage_key=storage_key)
@@ -65,7 +64,7 @@ def register_import(db, ctx, kind, name, digest, config, key, scope_id, storage_
     db.flush()
     job = create_job(db, org, "discovery.import", params={"source_id": str(source.id)},
                      idempotency_key=idempotency, created_by=ctx.user.id, scope_id=scope_id)
-    enqueue(job)
+    dispatch_job(org, job.id)
     return {"job_id": str(job.id)}
 
 
@@ -98,6 +97,14 @@ def upload(ctx: Analyst, db: Database, kind: Annotated[ImportKind, Form()],
     except HTTPException:
         path.unlink(missing_ok=True)
         raise
+
+
+@router.get("")
+def import_jobs(ctx: Viewer, db: Database, page: Page = 1, page_size: PageSize = 50):
+    query = scoped(Job, ctx.organisation_id).where(Job.kind == "discovery.import").order_by(Job.created_at.desc(), Job.id)
+    return pagination(db, query, page, page_size,
+                      lambda job: {"job_id": str(job.id), "status": job.status, "scope_id": job.scope_id,
+                                   "created_at": job.created_at, "result": job.result, "error": job.error})
 
 
 @router.post("/git", status_code=202)

@@ -10,6 +10,8 @@ Upload the file with `POST /api/v1/imports` and a multipart `kind` of `csv`, `js
 
 Import and intelligence endpoints return a job ID. Poll `/api/v1/jobs/{id}` for progress and the resulting snapshot. The worker uses Syft for repository and image software inventory and Grype and Trivy for SBOM vulnerability matching. Scanner databases and staged uploads use shared storage. Scanner failures or partial coverage are included in job results. Use `make sync-intelligence` to refresh lifecycle and vulnerability sources and queue package and lifecycle assessments for inventoried organisations.
 
+Use a current Grype release that supports database schema v6. Anchore retired public v5 updates in March 2026. [Anchore schema v5 end-of-life announcement](https://oss.anchore.com/docs/announcements/grype-db-v5-eol/)
+
 A source checkout or image establishes a declared dependency. osquery imports establish observed deployment. An inventory match is evidence of package applicability and does not show exploitability.
 
 For a reviewed Business Context extraction, use the extracted-item modification workflow to add `asset_id`, `criterion` and `value` to its payload. The criterion uses a Category B key from `GET /api/v1/legacy/definition`. A confirmed, evidence-backed value of `true` or `false` is used by the next classification run. Analysts can also record direct assessments at `POST /api/v1/legacy/criteria`.

@@ -1,5 +1,4 @@
 import hashlib
-import json
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,7 +15,7 @@ from app.core.db import SessionLocal
 from app.engines.legacy_classification.store import context_for_organisation, recompute
 from app.engines.lifecycle.client import lifecycle_data
 from app.engines.lifecycle.client import freshness
-from app.engines.lifecycle.resolve import resolve_asset
+from app.engines.lifecycle.resolve import resolve_asset, slug_for
 from app.engines.normalisation.identity import Observation
 from app.engines.normalisation.snapshots import create_snapshot
 from app.engines.normalisation.store import lock_org, owned, scoped, upsert_asset
@@ -24,7 +23,7 @@ from app.engines.vulnerability.feeds import cached_osv, feed_update, sync_epss, 
 from app.engines.vulnerability.scanner_matches import grype_matches, trivy_matches
 from app.engines.vulnerability.store import (gather, lock_vulnerabilities, matches_to_assets, observation_rows,
                                              record_findings)
-from app.jobs.celery_app import JobCancelled, register
+from app.jobs.celery_app import JobCancelled, JobContext, register
 from app.models import Asset, AssetRelationship, DataSource, ImportJob, Job, ScanJob, ScanSnapshot
 
 
@@ -37,6 +36,13 @@ def check_cancel(ctx):
         status = db.scalar(select(Job.status).where(Job.id == ctx.job.id, Job.organisation_id == ctx.organisation_id))
     if status == "cancelled":
         raise JobCancelled()
+
+
+def report_progress(ctx, fraction, message):
+    with SessionLocal() as db:
+        job = owned(db, Job, ctx.organisation_id, ctx.job.id)
+        if job:
+            JobContext(db, job).progress(fraction, message)
 
 
 def completed_snapshot(ctx):
@@ -221,11 +227,19 @@ def refresh_lifecycle(ctx):
         ctx.progress(0.05, "Refreshing lifecycle catalogue")
         db, org = ctx.db, ctx.organisation_id
         catalog, _ = lifecycle_data(db)
+        assets = asset_list(ctx)
+        ids = [row.id for row in assets]
+        slugs = sorted({slug for asset in assets if (slug := slug_for(asset, catalog))})
         db.commit()
-        ids = [row.id for row in asset_list(ctx)]
         count, cache = 0, {}
+        for index, slug in enumerate(slugs):
+            ctx.progress(0.1 + 0.5 * index / len(slugs), "Fetching lifecycle releases")
+            cache[slug] = lifecycle_data(db, slug)
+        ctx.progress(0.65, "Recording lifecycle assessments")
+        lock_org(db, org)
         for index, identifier in enumerate(ids):
-            ctx.progress(0.1 + 0.85 * index / len(ids), "Resolving product lifecycle")
+            if index % 10 == 0:
+                report_progress(ctx, 0.65 + 0.3 * index / len(ids), "Resolving product lifecycle")
             asset = owned(db, Asset, org, identifier, lock=True)
             if asset:
                 resolve_asset(db, org, asset, catalog, cache)
@@ -247,10 +261,12 @@ def refresh_legacy(ctx):
         assets = asset_list(ctx)
         counts = {}
         for index, asset in enumerate(assets):
-            check_cancel(ctx)
+            if index % 10 == 0:
+                report_progress(ctx, 0.1 + 0.85 * index / len(assets), "Evaluating legacy criteria")
             owned(db, Asset, org, asset.id, lock=True)
             state = recompute(db, org, asset, context.get(str(asset.id), [])).state
             counts[state] = counts.get(state, 0) + 1
+        check_cancel(ctx)
         db.commit()
         return {"classifications": counts}
     except Exception:

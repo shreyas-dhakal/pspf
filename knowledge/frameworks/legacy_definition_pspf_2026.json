@@ -1,5 +1,24 @@
 {
-  "version": "PSPF-2026-13.7",
+  "framework": {
+    "key": "pspf-direction-002-2026",
+    "name": "PSPF Direction 002-2026 - Strengthening Commonwealth Cyber Posture Against AI-Enabled Risks",
+    "jurisdiction": "AU-Commonwealth",
+    "authority": "Department of Home Affairs (Secretary)"
+  },
+  "version": {
+    "version": "2026-09",
+    "issued_on": "2026-09-29",
+    "source_urls": [
+      "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf",
+      "https://www.protectivesecurity.gov.au/publications-library/direction-002-2026-strengthening-commonwealth-cyber-posture-against-ai-enabled-risks"
+    ],
+    "source_document_sha256": "43ef3f509010d315f5bf755b1f581c717c10db39add744dbff630ec2d38a4a46",
+    "verification_notes": [
+      "The criteria encode PSPF Release 2026 section 13.7 and Direction 002-2026 footnote 1. The criteria do not introduce additional requirements."
+    ]
+  },
+  "requirements": [],
+  "criteria_version": "PSPF-2026-13.7",
   "sources": [
     "https://www.protectivesecurity.gov.au/system/files/2026-07/pspf-release-2026_6.pdf#page=81",
     "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#page=1",

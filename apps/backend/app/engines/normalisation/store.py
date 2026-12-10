@@ -2,11 +2,11 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.inspection import inspect
 
 from app.core.evidence import record_evidence
-from app.models import Application, Asset, Evidence, EvidenceLink, Host, Organisation, SoftwareComponent
+from app.models import Application, Asset, Evidence, EvidenceLink, Host, Job, Organisation, SoftwareComponent
 
 
 def scoped(model, org):
@@ -27,6 +27,20 @@ def require_owned(db, model, org, identifier):
 
 def lock_org(db, org):
     db.scalar(select(Organisation.id).where(Organisation.id == org).with_for_update())
+
+
+def dispatch_job(org, identifier):
+    from app.core.db import SessionLocal
+    from app.jobs.celery_app import enqueue
+
+    with SessionLocal() as db:
+        if db.bind.dialect.name == "postgresql":
+            db.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": f"discovery-dispatch:{identifier}"})
+        job = owned(db, Job, org, identifier)
+        if job and job.status == "queued" and not job.celery_task_id:
+            enqueue(job)
+            return True
+    return False
 
 
 def row_dict(row):

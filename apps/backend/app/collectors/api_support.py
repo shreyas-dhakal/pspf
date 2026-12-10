@@ -1,14 +1,13 @@
 import hashlib
 import json
-import uuid
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Query
 
 from app.core.db import get_db
 from app.core.security import OrgContext, require_org
-from app.engines.normalisation.store import lock_org, require_owned
-from app.jobs.celery_app import create_job, enqueue
+from app.engines.normalisation.store import dispatch_job, lock_org, require_owned
+from app.jobs.celery_app import create_job
 from app.models import AssessmentScope
 from sqlalchemy.orm import Session
 
@@ -31,8 +30,7 @@ def discovery_job(db, ctx, kind, *, params=None, key=None, scope_id=None):
                      scope_id=scope_id)
     if job.params != params:
         raise HTTPException(409, "Idempotency key was used for a different request")
-    if not job.celery_task_id and job.status == "queued":
-        enqueue(job)
+    dispatch_job(ctx.organisation_id, job.id)
     return {"job_id": str(job.id)}, job
 
 

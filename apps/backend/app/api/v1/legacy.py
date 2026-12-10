@@ -39,7 +39,7 @@ def classifications(ctx: Viewer, db: Database, page: Page = 1, page_size: PageSi
     if asset_id:
         query = query.where(LegacyClassification.asset_id == asset_id)
     return pagination(db, query.order_by(LegacyClassification.created_at.desc(), LegacyClassification.id), page, page_size,
-                      lambda row: {**row_dict(row), "definition_version": definition()["version"],
+                      lambda row: {**row_dict(row), "definition_version": definition()["criteria_version"],
                                    "evidence_ids": evidence_ids(db, org, "legacy_classification", row.id)})
 
 
@@ -54,7 +54,7 @@ def summary(ctx: Viewer, db: Database, scope_id: uuid.UUID | None = None):
         assets = assets.where(Asset.scope_id == scope_id)
     counts = dict(db.execute(command.group_by(LegacyClassification.state)).all())
     return {"counts": counts, "unassessed": db.scalar(assets) - sum(counts.values()),
-            "definition_version": definition()["version"]}
+            "definition_version": definition()["criteria_version"]}
 
 
 @router.get("/definition")

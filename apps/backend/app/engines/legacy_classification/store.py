@@ -66,8 +66,8 @@ def recompute(db, org, asset, context_items):
     db.add(row)
     db.flush()
     record_evidence(db, organisation_id=org, source_type="policy",
-                    source_identifier=definition()["version"], source_location=definition()["sources"][0],
-                    source_version=definition()["version"],
+                    source_identifier=definition()["criteria_version"], source_location=definition()["sources"][0],
+                    source_version=definition()["criteria_version"],
                     collector="legacy_classification", kind="inference",
                     content={"asset_id": str(asset.id), "state": state, "criteria": criteria},
                     reference_ids=sorted({ref for refs in provenance.values() for ref in refs}),

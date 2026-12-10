@@ -1,10 +1,14 @@
 import socket
+from datetime import date
+from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
 from app.collectors.security import extract_repository, public_addresses
+from app.collectors.registry import validate_descriptors
 from app.engines.legacy_classification.rules import classify
+from app.engines.lifecycle.resolve import lifecycle_state, resolve_cycle
 from app.engines.normalisation.identity import Observation, canonical_key, compare_versions
 from app.engines.vulnerability.matching import osv_match
 
@@ -15,6 +19,10 @@ def test_legacy_requires_both_categories():
     assert classify({"end_of_life": False, "out_of_support_and_extended_support": False,
                      "no_longer_cost_effective": True})[0] == "not_legacy"
     assert classify({})[0] == "insufficient_information"
+    state, criteria, missing = classify({"end_of_life": True}, conflicts={"no_longer_cost_effective"})
+    assert state == "conflicting_evidence"
+    assert criteria["end_of_life"]["value"] == "true"
+    assert "no_longer_cost_effective" in missing
 
 
 def test_identity_preserves_deployments():
@@ -53,3 +61,24 @@ def test_rejects_mixed_public_and_private_dns(monkeypatch):
     ])
     with pytest.raises(ValueError):
         public_addresses("github.com")
+
+
+def test_lifecycle_distinguishes_available_and_verified_extended_support():
+    today = date(2026, 12, 10)
+    release = {"name": "3.10", "eoasFrom": "2025-01-01", "eolFrom": "2028-01-01",
+               "eoesFrom": "2028-01-01", "isEoas": True}
+    assert resolve_cycle("3.10.12", {"releases": [{"name": "3.1"}, release]}) is release
+    assert lifecycle_state(release, [], today)[0] == "end_standard_support"
+    record = SimpleNamespace(entitlement="extended", end_date=date(2027, 1, 1), start_date=None, id="support")
+    assert lifecycle_state(release, [record], today)[0] == "extended_support"
+    disputed = SimpleNamespace(entitlement="none_verified", end_date=None, start_date=None, id="disputed")
+    assert lifecycle_state(release, [record, disputed], today)[0] == "conflicting"
+    assert lifecycle_state(None, [], today)[0] == "unknown"
+
+
+def test_registry_disallows_alternative_layer_sources():
+    blob = {"digest": f"sha256:{'a' * 64}", "size": 17}
+    layer = {**blob, "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip"}
+    validate_descriptors({"config": blob, "layers": [layer]})
+    with pytest.raises(ValueError):
+        validate_descriptors({"config": blob, "layers": [{**layer, "urls": ["https://127.0.0.1"]}]})

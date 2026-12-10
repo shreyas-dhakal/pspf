@@ -3,6 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
+from packageurl import PackageURL
 from sqlalchemy import or_, select
 
 from app.core.evidence import record_evidence
@@ -17,15 +18,25 @@ ALIASES = {"python3": "python", "node": "nodejs", "postgres": "postgresql", "mss
 
 def slug_for(asset, catalog):
     name = re.sub(r"[^a-z0-9]+", "-", asset.name.lower()).strip("-")
-    target = ALIASES.get(name, name)
+    candidates = [name]
+    if asset.purl:
+        package = PackageURL.from_string(asset.purl)
+        if package.type not in {"apk", "deb", "rpm"}:
+            candidates.append(re.sub(r"[^a-z0-9]+", "-", package.name.lower()).strip("-"))
+    if asset.cpe:
+        parts = re.split(r"(?<!\\):", asset.cpe.lower())
+        index = 4 if parts[1] == "2.3" else 3
+        if len(parts) > index:
+            candidates.append(re.sub(r"[^a-z0-9]+", "-", parts[index]).strip("-"))
+    targets = {ALIASES.get(candidate, candidate) for candidate in candidates}
     for item in (catalog or []):
         if isinstance(item, str):
-            if target == item:
+            if item in targets:
                 return item
             continue
         aliases = [item.get("name"), *(item.get("aliases") or [])]
         label = re.sub(r"[^a-z0-9]+", "-", (item.get("label") or "").lower()).strip("-")
-        if target in aliases or name == label:
+        if targets.intersection(aliases) or label in candidates:
             return item["name"]
     return None
 
@@ -98,7 +109,7 @@ def resolve_asset(db, org, asset, catalog, product_cache):
     if slug and data:
         from sqlalchemy import text
         if db.bind.dialect.name == "postgresql":
-            db.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": f"discovery-product:{slug}"})
+            db.execute(text("select pg_advisory_xact_lock(hashtext('discovery-lifecycle-products'))"))
         product = db.scalar(select(TechnologyProduct).where(TechnologyProduct.eol_slug == slug))
         if not product:
             product = TechnologyProduct(eol_slug=slug, name=data.get("label", slug) if isinstance(data, dict) else slug,
