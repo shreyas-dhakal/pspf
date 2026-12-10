@@ -2,7 +2,8 @@
 from app.engines.dependency_graph.relationships import run_import
 from app.engines.optimisation.service import run_optimise
 from app.engines.rationalisation.service import run_candidates
-from app.engines.reporting.service import run_export, run_generate as run_report
+from app.engines.reporting.service import run_export
+from app.engines.reporting.service import run_generate as run_report
 from app.engines.treatment.service import run_generate as run_treatment
 from app.jobs.celery_app import register
 

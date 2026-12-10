@@ -1,15 +1,27 @@
 from collections import defaultdict
 from itertools import combinations
 
-from sqlalchemy import select
+from sqlalchemy import and_, select, union
 from sqlalchemy.orm import aliased
 
 from app.engines.dependency_graph.service import (
-    blast_radius, dependency_graph, evidence_for, load_graph, scoped,
+    blast_radius,
+    dependency_graph,
+    evidence_for,
+    load_graph,
+    scoped,
 )
 from app.engines.optimisation.baseline import UNSUPPORTED, current_rows, within
 from app.models import (
-    Application, Asset, BusinessDocument, DocumentChunk, Evidence, EvidenceLink, LifecycleRecord, Organisation,
+    Application,
+    Asset,
+    AssetRelationship,
+    BusinessDocument,
+    DocumentChunk,
+    Evidence,
+    EvidenceLink,
+    LifecycleRecord,
+    Organisation,
     RationalisationCandidate,
 )
 
@@ -18,14 +30,30 @@ def semantic_pairs(db, org, asset_ids):
     """Read linked, already-embedded business document chunks with pgvector cosine distance."""
     if not hasattr(DocumentChunk, "embedding"):
         return {}, "skipped: document embedding model is unavailable"
+    app_evidence = union(
+        select(EvidenceLink.target_id.label("asset_id"), EvidenceLink.evidence_id).where(
+            EvidenceLink.organisation_id == org, EvidenceLink.target_id.in_(asset_ids),
+            EvidenceLink.target_type.in_(["asset", "application"]),
+        ),
+        select(Application.asset_id.label("asset_id"), EvidenceLink.evidence_id)
+        .join(EvidenceLink, EvidenceLink.target_id == Application.id)
+        .where(Application.organisation_id == org, Application.asset_id.in_(asset_ids),
+               EvidenceLink.organisation_id == org, EvidenceLink.target_type == "application"),
+        select(AssetRelationship.target_node_id.label("asset_id"), EvidenceLink.evidence_id)
+        .join(EvidenceLink, and_(EvidenceLink.target_id == AssetRelationship.id,
+                                EvidenceLink.target_type == "process_mapping"))
+        .where(AssetRelationship.organisation_id == org, EvidenceLink.organisation_id == org,
+               AssetRelationship.target_node_id.in_(asset_ids), AssetRelationship.rel_type == "DEPENDS_ON",
+               AssetRelationship.source_node_type == "business_process",
+               AssetRelationship.review_status != "rejected"),
+    ).cte("app_evidence")
     chunks = (
-        select(EvidenceLink.target_id.label("asset_id"), DocumentChunk.id.label("chunk_id"))
-        .join(Evidence, Evidence.id == EvidenceLink.evidence_id)
+        select(app_evidence.c.asset_id, DocumentChunk.id.label("chunk_id")).select_from(app_evidence)
+        .join(Evidence, Evidence.id == app_evidence.c.evidence_id)
         .join(DocumentChunk, DocumentChunk.id == Evidence.embedding_chunk_id)
         .join(BusinessDocument, BusinessDocument.id == DocumentChunk.document_id)
-        .where(EvidenceLink.organisation_id == org, Evidence.organisation_id == org,
+        .where(Evidence.organisation_id == org,
                DocumentChunk.organisation_id == org, BusinessDocument.organisation_id == org,
-               EvidenceLink.target_id.in_(asset_ids), EvidenceLink.target_type.in_(["asset", "application"]),
                Evidence.verification_status != "rejected", DocumentChunk.embedding.is_not(None))
         .distinct()
         .cte("app_chunks")
@@ -36,10 +64,11 @@ def semantic_pairs(db, org, asset_ids):
     inputs = db.scalar(select(left.c.asset_id).limit(1))
     if inputs is None:
         return {}, "skipped: no document embeddings linked to application assets"
-    scored = (select(left.c.asset_id, right.c.asset_id, distance)
+    scored = (select(left.c.asset_id, right.c.asset_id, distance).select_from(left)
               .join(right, left.c.asset_id < right.c.asset_id)
               .join(a, a.id == left.c.chunk_id).join(b, b.id == right.c.chunk_id)
               .where(a.organisation_id == org, b.organisation_id == org,
+                     a.embedding_model.is_not_distinct_from(b.embedding_model),
                      left.c.chunk_id != right.c.chunk_id, distance <= 0.2)
               .order_by(distance, left.c.asset_id, right.c.asset_id).limit(2000))
     signals = {}
@@ -62,6 +91,7 @@ def collect(db, org, scope_id):
         asset.id for asset in db.scalars(scoped(Asset, org).where(Asset.status != "retired"))
     ])
     from uuid import UUID
+
     import networkx as nx
 
     component_assets = {str(row.id): row for row in db.scalars(scoped(Asset, org).where(
@@ -75,6 +105,9 @@ def collect(db, org, scope_id):
         caps = {v for _, v, data in graph.out_edges(node, data=True)
                 if data["rel_type"] == "SUPPORTS"
                 and graph.nodes[v]["kind"] in {"business_capability", "business_process"}}
+        caps.update(v for v, _, data in graph.in_edges(node, data=True)
+                    if data["rel_type"] == "DEPENDS_ON"
+                    and graph.nodes[v]["kind"] in {"business_capability", "business_process"})
         for capability in tuple(caps):
             caps.update(v for _, v, data in graph.out_edges(capability, data=True)
                         if data["rel_type"] == "SUPPORTS" and graph.nodes[v]["kind"] == "business_capability")
@@ -109,7 +142,7 @@ def collect(db, org, scope_id):
     for key, asset in apps.items():
         # Evidence-linked usage decline or maintenance exposure can merit a single-app review.
         attrs = measures[key]
-        if evidence_ids[key] and (attrs["usage_trend"] == "declining" or isinstance(attrs["maintenance_cost"], (int, float))):
+        if evidence_ids[key] and (attrs["usage_trend"] == "declining" or attrs["maintenance_cost"] is not None):
             pairs.add((key,))
 
     candidates = []
@@ -126,6 +159,9 @@ def collect(db, org, scope_id):
         for key in keys:
             for _, node, data in graph.out_edges(str(key), data=True):
                 if node in common | common_deps:
+                    evidence.update(data["evidence_ids"])
+            for process, _, data in graph.in_edges(str(key), data=True):
+                if graph.nodes[process]["kind"] == "business_process":
                     evidence.update(data["evidence_ids"])
         candidates.append({
             "application_asset_ids": list(map(str, keys)),

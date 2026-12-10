@@ -1,4 +1,3 @@
-from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -6,7 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.core.evidence import record_evidence, validate_evidence_refs
 from app.engines.dependency_graph.imports import RelationshipImport, mapped_relationships
-from app.engines.dependency_graph.service import evidence_for, load_graph, scoped
+from app.engines.dependency_graph.service import load_graph, scoped
 from app.models import AssetRelationship, EvidenceLink
 
 
@@ -29,7 +28,8 @@ def store(db, org, graph, edge, provenance, detail, source, supplied_evidence=()
         "source_node_id": edge.source_node_id, "target_node_id": edge.target_node_id, "rel_type": edge.rel_type,
     }
     fields = {
-        "source_node_type": source_node["kind"], "target_node_type": target_node["kind"], **identity,
+        "source_node_type": "asset" if source_node.get("asset_type") else source_node["kind"],
+        "target_node_type": "asset" if target_node.get("asset_type") else target_node["kind"], **identity,
     }
     row = db.scalar(scoped(AssetRelationship, org).filter_by(**identity).order_by(
         AssetRelationship.created_at,
@@ -39,6 +39,8 @@ def store(db, org, graph, edge, provenance, detail, source, supplied_evidence=()
             organisation_id=org, **fields, provenance=provenance, review_status="unreviewed", attributes=detail,
         ).on_conflict_do_nothing())
         row = db.scalar(scoped(AssetRelationship, org).filter_by(**fields).with_for_update())
+    if row.review_status == "unreviewed" and row.provenance == "inferred" and provenance == "observed":
+        row.provenance, row.attributes = provenance, detail
     observed = record_evidence(
         db, organisation_id=org, source_type=source, source_identifier=detail["source_identifier"],
         collector="dependency_graph", kind={"confirmed": "assertion", "inferred": "inference"}.get(
@@ -49,13 +51,13 @@ def store(db, org, graph, edge, provenance, detail, source, supplied_evidence=()
     return row
 
 
-def attach(db, org, row_id, ids):
+def attach(db, org, row_id, ids, relation="supports"):
     linked = set(db.scalars(select(EvidenceLink.evidence_id).where(
         EvidenceLink.organisation_id == org, EvidenceLink.target_id == row_id,
-        EvidenceLink.target_type == "relationship",
+        EvidenceLink.target_type == "relationship", EvidenceLink.relation == relation,
     )))
     db.add_all([EvidenceLink(organisation_id=org, target_id=row_id, target_type="relationship",
-                             evidence_id=evidence_id, relation="supports")
+                             evidence_id=evidence_id, relation=relation)
                 for evidence_id in set(ids) - linked])
 
 

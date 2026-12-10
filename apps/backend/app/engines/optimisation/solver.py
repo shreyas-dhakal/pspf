@@ -1,6 +1,7 @@
 """CP-SAT selection and scheduling. Schedule offsets are whole weeks, with exclusive ends."""
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import ROUND_CEILING, Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -90,11 +91,9 @@ def solve(projects, config: Constraints, *, goals=()):
 
     def cost_units(p):
         # Round requirements up and the available bound down to preserve feasibility.
-        from decimal import Decimal, ROUND_CEILING
         return int((Decimal(str(p.cost or 0)) * SCALE).to_integral_value(rounding=ROUND_CEILING))
 
     def effort_units(p):
-        from decimal import Decimal, ROUND_CEILING
         return int((Decimal(str(p.effort or 0)) * SCALE).to_integral_value(rounding=ROUND_CEILING))
 
     for project in projects:
@@ -139,7 +138,6 @@ def solve(projects, config: Constraints, *, goals=()):
 
     cost = sum(cost_units(p) * picked[p.key] for p in projects)
     effort = sum(effort_units(p) * picked[p.key] for p in projects)
-    from decimal import Decimal
     constrain(model.add(cost <= int(Decimal(str(config.budget)) * SCALE)), "budget")
     constrain(model.add(effort <= int(Decimal(str(config.capacity)) * SCALE)), "engineering_capacity")
     model.add_cumulative(list(intervals.values()), [1] * len(intervals), config.max_concurrent)
@@ -208,12 +206,27 @@ def solve(projects, config: Constraints, *, goals=()):
           "depends_on": sorted(p.depends_on)} for p in selected),
         key=lambda item: (item["start_week"], item["project_id"]),
     )
+    forecast = [{"week": 0, "risk_reduction": 0, "legacy_reduction": 0}]
+    earned_risk = {}
+    eliminated = set()
+    by_key = {p.key: p for p in selected}
+    for item in sorted(schedule, key=lambda item: item["end_week"]):
+        project = by_key[item["project_id"]]
+        for risk_id, reduction in project.risk.items():
+            earned_risk[risk_id] = max(earned_risk.get(risk_id, 0), round(reduction * SCALE))
+        eliminated.update(project.legacy_assets)
+        point = {"week": item["end_week"], "risk_reduction": sum(earned_risk.values()) / SCALE,
+                 "legacy_reduction": len(eliminated)}
+        if forecast[-1]["week"] == point["week"]:
+            forecast[-1] = point
+        else:
+            forecast.append(point)
     return {
         "status": primary_status, "objective": best_objective / SCALE,
         "selected_ids": sorted(p.key for p in selected), "schedule": schedule,
         "cost": solver.value(cost) / SCALE, "engineering_effort": solver.value(effort) / SCALE,
         "risk_reduction": solver.value(sum(risk_units)) / SCALE, "legacy_reduction": solver.value(legacy),
         "legacy_asset_ids": sorted(set().union(*(p.legacy_assets for p in selected))),
-        "unresolved_constraints": [], "unavailable_projects": unresolved,
+        "unresolved_constraints": [], "unavailable_projects": unresolved, "forecast": forecast,
     }
 

@@ -8,7 +8,13 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.security import OrgContext, require_org
 from app.engines.dependency_graph.service import (
-    blast_radius, components, critical_dependencies, dependency_graph, load_graph, ordering, payload,
+    blast_radius,
+    components,
+    critical_dependencies,
+    dependency_graph,
+    load_graph,
+    ordering,
+    payload,
     shared_dependencies,
 )
 
@@ -17,8 +23,16 @@ router = APIRouter()
 
 @router.get("")
 @router.post("/build")
-def build(ctx: OrgContext = Depends(require_org()), db: Session = Depends(get_db)):
-    return payload(load_graph(db, ctx.organisation_id))
+def build(include_inferred: bool = True, ctx: OrgContext = Depends(require_org()), db: Session = Depends(get_db)):
+    graph = load_graph(db, ctx.organisation_id)
+    if not include_inferred:
+        hide_inferences(graph)
+    return payload(graph)
+
+
+def hide_inferences(graph):
+    graph.remove_edges_from([(u, v, key) for u, v, key, data in graph.edges(keys=True, data=True)
+                             if data["provenance"] == "inferred"])
 
 
 @router.get("/cycles")
@@ -51,8 +65,7 @@ def node_view(node_id: UUID, view: Literal[
     if node not in graph:
         raise HTTPException(404, "Graph node not found")
     if not include_inferred:
-        graph.remove_edges_from([(u, v, key) for u, v, key, data in graph.edges(keys=True, data=True)
-                                 if data["provenance"] == "inferred"])
+        hide_inferences(graph)
     deps = dependency_graph(graph)
     if view == "upstream":
         nodes = nx.descendants(deps, node) | {node}

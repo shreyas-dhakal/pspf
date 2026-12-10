@@ -17,8 +17,8 @@ from app.core.storage import storage_path
 from app.engines.dependency_graph.service import scoped
 from app.engines.optimisation.baseline import within
 from app.engines.reporting.service import TITLES
-from app.models import ApprovalRecord, Organisation, PolicyVersion, Report
 from app.jobs.celery_app import create_job, enqueue
+from app.models import ApprovalRecord, Organisation, PolicyVersion, Report
 
 router = APIRouter()
 FORMATS = {"pdf": "application/pdf", "csv": "text/csv", "json": "application/json"}
@@ -196,6 +196,7 @@ def decide(db, ctx, report_id, body, decision):
 
 
 @router.post("/{report_id}/submit")
+@router.post("/{report_id}/request-review")
 def submit(report_id: UUID, body: Decision, ctx: OrgContext = Depends(require_org("analyst")),
            db: Session = Depends(get_db)):
     return decide(db, ctx, report_id, body, "requested")
@@ -204,7 +205,8 @@ def submit(report_id: UUID, body: Decision, ctx: OrgContext = Depends(require_or
 @router.post("/{report_id}/approve")
 def approve(report_id: UUID, body: Decision, ctx: OrgContext = Depends(require_org("approver")),
             db: Session = Depends(get_db)):
-    return decide(db, ctx, report_id, body, "approved")
+    approved = decide(db, ctx, report_id, body, "approved")
+    return {**approved, "export_job_id": export(report_id, ctx, db)["job_id"]}
 
 
 @router.post("/{report_id}/reject")
@@ -225,6 +227,7 @@ def export(report_id: UUID, ctx: OrgContext = Depends(require_org("analyst")), d
     return {"job_id": str(job.id)}
 
 
+@router.get("/{report_id}/download")
 @router.get("/{report_id}/download/{format}")
 def download(report_id: UUID, format: Literal["pdf", "csv", "json"], ctx: OrgContext = Depends(require_org()),
              db: Session = Depends(get_db)):

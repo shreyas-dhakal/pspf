@@ -11,7 +11,7 @@ from app.api.v1.treatments import row_data
 from app.core.db import get_db
 from app.core.security import OrgContext, require_org
 from app.engines.dependency_graph.service import scoped
-from app.engines.optimisation.baseline import TARGETS, measure, within
+from app.engines.optimisation.baseline import TARGETS, measure, recorded_reductions, within
 from app.engines.optimisation.solver import Constraints
 from app.models import ReductionTarget
 
@@ -101,7 +101,14 @@ def get_target(db, org, target_id, lock=False):
 
 @router.get("/{target_id}")
 def detail(target_id: UUID, ctx: OrgContext = Depends(require_org()), db: Session = Depends(get_db)):
-    return row_data(get_target(db, ctx.organisation_id, target_id))
+    org = ctx.organisation_id
+    row = get_target(db, org, target_id)
+    cohort = row.baseline_snapshot.get("target_cohorts", {}).get(row.kind, [])
+    achieved = recorded_reductions(db, org, row.scope_id, row.kind, cohort)
+    return {**row_data(row), "progress": {
+        "frozen_baseline_count": len(cohort), "recorded_reductions": len(achieved),
+        "reduced_instance_ids": sorted(achieved),
+    }}
 
 
 @router.patch("/{target_id}")

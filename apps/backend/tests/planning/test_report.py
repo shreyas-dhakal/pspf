@@ -1,5 +1,6 @@
-from pypdf import PdfReader
 from io import BytesIO
+
+from pypdf import PdfReader
 
 from app.engines.reporting.render import render_exports
 

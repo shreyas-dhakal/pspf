@@ -95,7 +95,7 @@ def review(row_id: UUID, body: Review, ctx: OrgContext = Depends(require_org("an
         collector="dependency_graph", kind="assertion",
         content={**body.model_dump(), "actor": str(ctx.user.id)},
     )
-    attach(db, org, row.id, [evidence.id])
+    attach(db, org, row.id, [evidence.id], "supports" if body.decision == "confirmed" else "contradicts")
     db.commit()
     return out(row, evidence_for(db, org, [row.id])[row.id])
 

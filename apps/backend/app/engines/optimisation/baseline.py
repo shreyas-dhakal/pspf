@@ -3,7 +3,14 @@ from datetime import UTC, datetime
 
 from app.engines.dependency_graph.service import dependency_graph, load_graph, scoped
 from app.engines.treatment.service import parse_ids
-from app.models import Asset, LegacyClassification, LifecycleRecord, RationalisationCandidate, RiskAssessment, RiskScenario
+from app.models import (
+    Asset,
+    LegacyClassification,
+    LifecycleRecord,
+    RationalisationCandidate,
+    RiskAssessment,
+    RiskScenario,
+)
 
 UNSUPPORTED = {"end_all_verified_support", "eol"}
 TARGETS = {
@@ -38,7 +45,7 @@ def measure(db, org, scope_id=None):
     unsupported = {key for key, r in lifecycle.items() if r.state in UNSUPPORTED}
     public = {key for key, asset in assets.items() if asset.external_exposure == "public"}
     graph = load_graph(db, org)
-    deps = dependency_graph(graph, include_inferred=False)
+    deps = dependency_graph(graph, include_inferred=False, include_declarations=False)
     critical_context = {node for node, data in graph.nodes(data=True)
                         if data.get("is_critical") is True or data.get("criticality") == "critical"}
     from networkx import descendants
@@ -53,6 +60,7 @@ def measure(db, org, scope_id=None):
     high = {key for key, r in risks.items() if (r.residual_rating or "").lower() in {"high", "very_high", "critical", "extreme"}}
     unacceptable = {key for key, r in risks.items() if (
         (r.residual_rating or "").lower() == "unacceptable"
+        or (r.explanation or {}).get("exceeds_appetite") is True
         or (r.dimensions or {}).get("outside_risk_appetite") is True
     )}
     verified_candidates = list(db.scalars(within(scoped(RationalisationCandidate, org).filter_by(
@@ -90,4 +98,36 @@ def measure(db, org, scope_id=None):
         },
         "target_cohorts": {kind: sorted(map(str, members)) for kind, members in cohorts.items()},
     }
+
+
+def recorded_reductions(db, org, scope_id, kind, cohort):
+    """Credit known changes to original instances. Missing, unassessed or out-of-scope rows give no credit."""
+    ids = parse_ids(cohort)
+    if not ids:
+        return set()
+    if kind == "unacceptable_risk":
+        risks = {row.id: row for row in db.scalars(within(
+            scoped(RiskScenario, org).where(RiskScenario.id.in_(ids)), RiskScenario, scope_id,
+        ))}
+        assessments = current_rows(db, org, RiskAssessment, "scenario_id", risks)
+        return {str(key) for key, row in risks.items() if row.status in {"closed", "resolved"} or (
+            key in assessments and (assessments[key].explanation or {}).get("exceeds_appetite") is False
+        )}
+    assets = {row.id: row for row in db.scalars(within(
+        scoped(Asset, org).where(Asset.id.in_(ids)), Asset, scope_id,
+    ))}
+    retired = {str(key) for key, row in assets.items() if row.status == "retired"}
+    if kind in {"confirmed_legacy", "critical_legacy"}:
+        assessed = current_rows(db, org, LegacyClassification, "asset_id", assets)
+        return retired | {str(key) for key, row in assessed.items() if row.state == "not_legacy"}
+    if kind == "unsupported_public_facing":
+        lifecycle = current_rows(db, org, LifecycleRecord, "asset_id", assets)
+        return retired | {str(key) for key, row in assets.items() if row.external_exposure in {"internal", "isolated"}
+                          or (key in lifecycle and lifecycle[key].state in {"supported", "extended_support"})}
+    if kind == "shared_unsupported":
+        graph = load_graph(db, org)
+        return {target for source, target, edge in graph.edges(data=True) if target in retired
+                and edge["rel_type"] == "REPLACES" and edge["provenance"] == "confirmed"
+                and graph.nodes[source].get("status") == "active"}
+    return retired if kind == "redundant_technology" else set()
 

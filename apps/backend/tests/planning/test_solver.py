@@ -33,3 +33,14 @@ def test_mitigation_does_not_satisfy_legacy_target():
     assert result["status"] == "INFEASIBLE"
     assert "target:legacy" in result["unresolved_constraints"]
 
+
+def test_maintenance_windows_and_team_capacity_limit_the_schedule():
+    result = solve([
+        project("a", risk={"risk-a": 2}, teams={"team"}, windows=[(1, 2)]),
+        project("b", risk={"risk-b": 5}, teams={"team"}, windows=[(1, 2)]),
+    ], Constraints(budget=4, capacity=4, horizon_weeks=2, max_concurrent=2,
+                   maintenance_windows=[(1, 2)], team_concurrency={"team": 1}))
+    assert result["selected_ids"] == ["b"]
+    assert result["schedule"][0]["start_week"] == 1
+    assert result["forecast"][-1] == {"week": 2, "risk_reduction": 5, "legacy_reduction": 0}
+

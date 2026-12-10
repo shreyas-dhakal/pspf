@@ -1,4 +1,5 @@
 """Parse bounded local input and emit declarations with explicitly mapped endpoints."""
+import re
 from collections.abc import Iterator
 from typing import Literal
 from uuid import UUID
@@ -20,8 +21,8 @@ class RelationshipInput(BaseModel):
 
 
 class RelationshipImport(BaseModel):
-    format: Literal["cyclonedx", "npm", "compose", "infrastructure", "architecture", "business_document",
-                    "python", "graphify"]
+    format: Literal["cyclonedx", "npm", "compose", "dockerfile", "kubernetes", "infrastructure",
+                    "architecture", "business_document", "python", "graphify"]
     source_identifier: str = Field(min_length=1, max_length=400)
     document: dict | str
     node_map: dict[str, UUID] = Field(default_factory=dict, max_length=10000)
@@ -29,11 +30,15 @@ class RelationshipImport(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list, max_length=100)
 
 
-def python_imports(source: str) -> Iterator[tuple[str, int]]:
+def python_imports(source: str) -> Iterator[tuple[str, int, str]]:
+    """Prefer the installed Tree-sitter grammar and retain static-only Python support without it."""
     try:
         import tree_sitter_python
-    except ImportError as exc:
-        raise ValueError("Python source import requires the optional tree-sitter-python grammar") from exc
+    except ModuleNotFoundError as exc:
+        if exc.name != "tree_sitter_python":
+            raise
+        yield from python_ast_imports(source)
+        return
     from tree_sitter import Language, Parser
 
     parser = Parser(Language(tree_sitter_python.language()))
@@ -46,15 +51,27 @@ def python_imports(source: str) -> Iterator[tuple[str, int]]:
         if node.type == "import_from_statement":
             module = node.child_by_field_name("module_name")
             if module:
-                yield module.text.decode(), module.start_point.row + 1
+                yield module.text.decode(), module.start_point.row + 1, "tree-sitter-python"
         elif node.type == "import_statement":
             for name in node.children_by_field_name("name"):
                 if name.type == "aliased_import":
                     name = name.child_by_field_name("name")
                 if name:
-                    yield name.text.decode(), name.start_point.row + 1
+                    yield name.text.decode(), name.start_point.row + 1, "tree-sitter-python"
         else:
             pending.extend(reversed(node.named_children))
+
+
+def python_ast_imports(source):
+    import ast
+
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                yield item.name, item.lineno, "python-ast"
+        elif isinstance(node, ast.ImportFrom):
+            yield "." * node.level + (node.module or ""), node.lineno, "python-ast"
 
 
 def declarations(body: RelationshipImport):
@@ -64,11 +81,38 @@ def declarations(body: RelationshipImport):
     if fmt == "python":
         if not isinstance(doc, str) or body.root_asset_id is None:
             raise ValueError("Python import requires source text and root_asset_id")
-        for module, line in python_imports(doc):
-            yield "$root", module, "DEPENDS_ON", "inferred", {"line": line, "static_only": True}
+        for module, line, parser in python_imports(doc):
+            yield "$root", module, "DEPENDS_ON", "inferred", {"line": line, "parser": parser, "static_only": True}
         return
+    if fmt == "dockerfile":
+        if not isinstance(doc, str) or body.root_asset_id is None:
+            raise ValueError("Dockerfile import requires text and root_asset_id")
+        stages = set()
+        logical = re.sub(r"\\\r?\n[ \t]*", " ", doc)
+        for line, raw in enumerate(logical.splitlines(), start=1):
+            match = re.fullmatch(
+                r"\s*FROM\s+(?:--platform=\S+\s+)?(?P<image>[^\s#]+)(?:\s+AS\s+(?P<stage>[\w.-]+))?\s*",
+                raw, re.IGNORECASE,
+            )
+            if not match:
+                continue
+            image, stage = match.group("image", "stage")
+            if image.lower() != "scratch" and "$" not in image and image.lower() not in stages:
+                yield "$root", image, "DEPENDS_ON", "observed", {"line": line, "declaration_only": True}
+            if stage:
+                stages.add(stage.lower())
+        return
+    if isinstance(doc, str) and fmt in {"compose", "kubernetes"}:
+        documents = yaml_documents(doc)
+        if fmt == "kubernetes":
+            for resource in documents:
+                yield from kubernetes_declarations(resource)
+            return
+        if len(documents) != 1:
+            raise ValueError("Compose import requires one document")
+        doc = documents[0]
     if not isinstance(doc, dict):
-        raise ValueError("This format requires a JSON object")
+        raise TypeError("This format requires a JSON object")
     if fmt == "cyclonedx":
         for dep in doc.get("dependencies", []):
             for target in dep.get("dependsOn", []):
@@ -87,6 +131,8 @@ def declarations(body: RelationshipImport):
                 yield source, target, "DEPENDS_ON", "observed", {"declaration_only": True}
             for network in config.get("networks", []):
                 yield source, network, "DEPLOYED_ON", "observed", {"declaration_only": True}
+    elif fmt == "kubernetes":
+        yield from kubernetes_declarations(doc)
     elif fmt == "graphify":
         # The v8 export preserves source→target in links even if directed=false.
         for link in doc.get("links", []):
@@ -105,6 +151,46 @@ def declarations(body: RelationshipImport):
             yield rel["source"], rel["target"], relation, (
                 "inferred" if fmt == "business_document" else "observed"
             ), {"declaration_only": True}
+
+
+def yaml_documents(text):
+    import yaml
+
+    try:
+        for token in yaml.scan(text, Loader=yaml.SafeLoader):
+            if isinstance(token, (yaml.tokens.AliasToken, yaml.tokens.AnchorToken)):
+                raise ValueError("YAML anchors and aliases are unsupported")  # noqa: TRY004
+        return [doc for doc in yaml.safe_load_all(text) if doc is not None]
+    except (yaml.YAMLError, RecursionError) as exc:
+        raise ValueError("Configuration YAML is invalid or too deeply nested") from exc
+
+
+def kubernetes_declarations(resource):
+    kind = resource.get("kind")
+    if kind == "List":
+        for item in resource.get("items", []):
+            if item.get("kind") != "List":
+                yield from kubernetes_declarations(item)
+        return
+    if kind not in {"Pod", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "ReplicaSet"}:
+        return
+    metadata = resource.get("metadata") or {}
+    if not metadata.get("name"):
+        return
+    spec = resource.get("spec") or {}
+    if kind == "CronJob":
+        spec = spec.get("jobTemplate", {}).get("spec", {})
+    if kind != "Pod":
+        spec = spec.get("template", {}).get("spec", {})
+    source = f"{kind}/{metadata.get('namespace', 'default')}/{metadata['name']}"
+    if spec.get("nodeName"):
+        yield source, f"Node/{spec['nodeName']}", "DEPLOYED_ON", "observed", {"declaration_only": True}
+    for field in ("initContainers", "containers"):
+        for container in spec.get(field, []):
+            if container.get("image"):
+                yield source, container["image"], "DEPENDS_ON", "observed", {
+                    "container": container.get("name"), "declaration_only": True,
+                }
 
 
 def mapped_relationships(body):

@@ -1,6 +1,6 @@
 import networkx as nx
 
-from app.engines.dependency_graph.service import blast_radius, dependency_graph, ordering, components
+from app.engines.dependency_graph.service import blast_radius, components, dependency_graph, ordering
 
 
 def test_cycles_impact_and_ordering():

@@ -4,12 +4,18 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.engines.dependency_graph.service import scoped
-from app.engines.optimisation.baseline import UNSUPPORTED, current_rows, measure, within
+from app.engines.optimisation.baseline import measure, recorded_reductions, within
 from app.engines.optimisation.solver import Constraints, Project, solve
 from app.engines.treatment.service import parse_ids
 from app.models import (
-    Asset, LifecycleRecord, Organisation, ReductionTarget, RemediationProject, RiskScenario, Roadmap,
-    RoadmapMilestone, TreatmentOption,
+    Asset,
+    Organisation,
+    ReductionTarget,
+    RemediationProject,
+    RiskScenario,
+    Roadmap,
+    RoadmapMilestone,
+    TreatmentOption,
 )
 
 SCENARIOS = {
@@ -108,15 +114,17 @@ def as_solver_projects(db, org, scope_id, rows, mode, config, snapshot):
             cost = row.cost
             eliminates = row.legacy_reduction == len(project_assets) and bool(project_assets)
         legacy_assets = project_assets & current_legacy if eliminates else set()
-        units = set(project_assets) if source and source.kind in ELIMINATING_KINDS | {"upgrade"} else set(legacy_assets)
-        if source and source.kind == "upgrade":
-            units -= current_legacy
-        if source and source.kind != "consolidate":
-            units -= set(snapshot["target_cohorts"]["redundant_technology"]) - legacy_assets
-        if source and (source.details or {}).get("expected_remaining_risk", "").__class__ is str:
-            remaining = (source.details or {}).get("expected_remaining_risk") or ""
-            if remaining.strip().lower() in {"low", "acceptable"}:
-                units |= risk_ids
+        units = {f"{kind}:{asset_id}" for kind in ("confirmed_legacy", "critical_legacy")
+                 for asset_id in legacy_assets}
+        if source and source.kind in ELIMINATING_KINDS | {"upgrade"}:
+            units.update(f"unsupported_public_facing:{asset_id}" for asset_id in project_assets)
+        if source and source.kind == "replace":
+            units.update(f"shared_unsupported:{asset_id}" for asset_id in project_assets)
+        if source and source.kind == "consolidate":
+            units.update(f"redundant_technology:{asset_id}" for asset_id in project_assets)
+        remaining = (source.details or {}).get("expected_remaining_risk") if source else None
+        if isinstance(remaining, str) and remaining.strip().lower() == "acceptable":
+            units.update(f"unacceptable_risk:{risk_id}" for risk_id in risk_ids)
         # An aggregate risk estimate cannot be assigned to multiple risks without allocations.
         risk = {key: row.risk_reduction for key in risk_ids} if (
             row.risk_reduction is not None and len(risk_ids) == 1
@@ -140,8 +148,11 @@ def goal_rows(db, org, scope_id, ids, config):
         if row.target_value is None or row.target_value != int(row.target_value):
             raise ValueError("A reduction target is missing a whole-instance target value")
         cohorts = row.baseline_snapshot.get("target_cohorts", {})
+        members = set(cohorts.get(row.kind, []))
+        achieved = recorded_reductions(db, org, scope_id, row.kind, members)
         deadline = (row.due_date - config.start_date).days // 7 if row.due_date else None
-        yield str(row.id), set(cohorts.get(row.kind, [])), int(row.target_value), deadline
+        outstanding = max(0, int(row.target_value) - len(achieved))
+        yield (str(row.id), {f"{row.kind}:{key}" for key in members - achieved}, outstanding, deadline), achieved
 
 
 def run_optimise(ctx):
@@ -156,23 +167,34 @@ def run_optimise(ctx):
         previous = list(db.scalars(scoped(Roadmap, org).filter_by(scope_id=scope_id)
                                    .where(Roadmap.constraints["job_id"].as_string() == job_key)))
         if previous:
-            return {"roadmaps": {row.scenario: str(row.id) for row in previous}}
+            existing = {row.scenario: str(row.id) for row in previous}
+            return {"roadmaps": existing, "roadmap_id": existing[parameters.get("scenario", "expected")]}
         snapshot = measure(db, org, scope_id)
         rows = materialise_projects(db, org, scope_id)
-        goals = list(goal_rows(db, org, scope_id, parse_ids(parameters.get("target_ids")), config))
+        target_progress = list(goal_rows(db, org, scope_id, parse_ids(parameters.get("target_ids")), config))
+        goals = [goal for goal, _ in target_progress]
         results = {}
         for mode in SCENARIOS:
             portfolio = list(as_solver_projects(db, org, scope_id, rows, mode, config, snapshot))
             result = solve(portfolio, config, goals=goals)
             result["baseline_snapshot"] = snapshot
+            result["target_progress"] = {
+                goal[0]: {"recorded_reductions": len(achieved), "additional_reductions_required": goal[2]}
+                for goal, achieved in target_progress
+            }
             result["required_approvals"] = [
                 {"project_id": str(row.id), "treatment_option_id": str(source.id),
                  "treatment_status": source.status, "required": ["treatment", "project"]}
                 for row, source in rows if source and str(row.id) in result["selected_ids"]
             ]
+            persisted_constraints = {**parameters["constraints"], "job_id": job_key,
+                                     "target_ids": parameters.get("target_ids", [])}
+            if parameters.get("horizon_months"):
+                persisted_constraints["horizon_months"] = parameters["horizon_months"]
+            if parameters.get("risk_tolerance"):
+                persisted_constraints["risk_tolerance"] = parameters["risk_tolerance"]
             roadmap = Roadmap(organisation_id=org, scope_id=scope_id, name=parameters["name"],
-                              scenario=mode, constraints={**parameters["constraints"], "job_id": job_key,
-                                                         "target_ids": parameters.get("target_ids", [])},
+                              scenario=mode, constraints=persisted_constraints,
                               solver_result=result)
             db.add(roadmap)
             db.flush()
@@ -183,7 +205,7 @@ def run_optimise(ctx):
                     end_date=config.start_date + timedelta(weeks=item["end_week"]),
                 ))
             results[mode] = str(roadmap.id)
-        return {"roadmaps": results}
+        return {"roadmaps": results, "roadmap_id": results[parameters.get("scenario", "expected")]}
     except Exception:
         db.rollback()
         raise

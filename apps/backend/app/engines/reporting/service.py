@@ -9,10 +9,29 @@ from app.engines.optimisation.baseline import current_rows, measure, within
 from app.engines.reporting.render import render_exports
 from app.engines.treatment.service import comparison
 from app.models import (
-    ApprovalRecord, AssessmentScope, Asset, BusinessOwner, DataSource, Evidence, LegacyClassification,
-    LifecycleRecord, MissingInformationItem, Organisation, PolicyFramework, PolicyRequirement,
-    PolicyVersion, RationalisationCandidate, ReductionTarget, RequirementAssessment, RiskAssessment,
-    RiskScenario, Roadmap, RoadmapMilestone, ScanSnapshot, TreatmentOption, Report,
+    ApprovalRecord,
+    AssessmentScope,
+    Asset,
+    BusinessOwner,
+    DataSource,
+    Evidence,
+    LegacyClassification,
+    LifecycleRecord,
+    MissingInformationItem,
+    Organisation,
+    PolicyFramework,
+    PolicyRequirement,
+    PolicyVersion,
+    RationalisationCandidate,
+    ReductionTarget,
+    Report,
+    RequirementAssessment,
+    RiskAssessment,
+    RiskScenario,
+    Roadmap,
+    RoadmapMilestone,
+    ScanSnapshot,
+    TreatmentOption,
 )
 
 TITLES = {
@@ -78,11 +97,13 @@ def gather(db, org, scope_id, report_type, policy_version_id):
     }
     if policy_version_id:
         policy_ids = {policy_version_id}
-        if report_type == "regulatory_evidence_matrix":
-            reqs = {r.id: r for r in db.scalars(select(PolicyRequirement).filter_by(
-                policy_version_id=policy_version_id,
-            ).order_by(PolicyRequirement.requirement_key, PolicyRequirement.id))}
-            requirement_assessments = [r for r in requirement_assessments if r.requirement_id in reqs]
+    if not policy_ids and report_type == "regulatory_evidence_matrix":
+        policy_ids = set(db.scalars(select(PolicyVersion.id).where(PolicyVersion.is_current.is_(True))))
+    if report_type == "regulatory_evidence_matrix":
+        reqs = {r.id: r for r in db.scalars(select(PolicyRequirement).where(
+            PolicyRequirement.policy_version_id.in_(policy_ids),
+        ).order_by(PolicyRequirement.requirement_key, PolicyRequirement.id))}
+        requirement_assessments = [r for r in requirement_assessments if r.requirement_id in reqs]
     policy_versions = db.execute(
         select(PolicyFramework.name, PolicyVersion.version, PolicyVersion.id)
         .join(PolicyFramework, PolicyVersion.framework_id == PolicyFramework.id)
@@ -222,7 +243,11 @@ def gather(db, org, scope_id, report_type, policy_version_id):
             section("Risk methodology", [{"matrix_config_versions": sorted({
                 r.matrix_config_version for r in assessments.values() if r.matrix_config_version
             }), "assessment_count": len(assessments)}]),
-            register, section("Risk appetite", [{"approved_risk_appetite": settings.get("risk_appetite")}]),
+            register, section("Risk appetite", [{
+                "configured_appetite": (settings.get("risk") or {}).get("appetite_max_acceptable_rating")
+                or settings.get("risk_appetite"),
+                "risks_outside_appetite": len(snapshot["target_cohorts"]["unacceptable_risk"]),
+            }]),
             section("Prioritisation strategy", [{
                 "roadmap_scenarios": [serial_fields(r, "scenario", "constraints") for r in roadmaps],
                 "risk_ratings": snapshot["indicators"]["unresolved_high_priority_risks"],

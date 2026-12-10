@@ -6,9 +6,19 @@ import networkx as nx
 from sqlalchemy import select
 
 from app.models import (
-    Asset, AssetRelationship, BusinessCapability, BusinessOwner, BusinessProcess,
-    ControlAssessment, Evidence, EvidenceLink, RemediationProject, SecurityControl,
-    SoftwareComponent, VulnerabilityFinding, VulnerabilityRecord,
+    Asset,
+    AssetRelationship,
+    BusinessCapability,
+    BusinessOwner,
+    BusinessProcess,
+    ControlAssessment,
+    Evidence,
+    EvidenceLink,
+    RemediationProject,
+    SecurityControl,
+    SoftwareComponent,
+    VulnerabilityFinding,
+    VulnerabilityRecord,
 )
 
 ASSET_TYPES = {
@@ -74,10 +84,16 @@ def load_graph(db, org):
     )):
         graph.add_node(str(record.id), kind="vulnerability", label=record.primary_id, evidence_ids=[])
 
-    def edge(source, target, relation, provenance, record, *, key=None):
+    def edge(source, target, relation, provenance, record, *, key=None, review_status=None, attributes=None):
         if str(source) in graph and str(target) in graph:
-            graph.add_edge(str(source), str(target), key=key or str(record), rel_type=relation,
-                           provenance=provenance, evidence_ids=sorted(evidence[record]))
+            key = key or str(record)
+            previous = graph.get_edge_data(str(source), str(target), key, default={})
+            strengths = {"inferred": 0, "observed": 1, "manual": 2, "confirmed": 2}
+            if strengths.get(previous.get("provenance"), -1) > strengths.get(provenance, -1):
+                provenance = previous["provenance"]
+            graph.add_edge(str(source), str(target), key=key, rel_type=relation, provenance=provenance,
+                           evidence_ids=sorted(evidence[record] | set(previous.get("evidence_ids", []))),
+                           review_status=review_status, attributes=attributes or {})
 
     explicit = {(r.source_node_id, r.target_node_id, r.rel_type) for r in relationships}
 
@@ -87,7 +103,8 @@ def load_graph(db, org):
 
     for rel in relationships:
         if rel.review_status != "rejected":
-            edge(rel.source_node_id, rel.target_node_id, rel.rel_type, rel.provenance, rel.id)
+            edge(rel.source_node_id, rel.target_node_id, rel.rel_type, rel.provenance, rel.id,
+                 review_status=rel.review_status, attributes=rel.attributes)
     for asset in assets:
         if asset.parent_asset_id:
             derived(asset.parent_asset_id, asset.id, "CONTAINS", "observed", asset.id)
@@ -115,14 +132,21 @@ def load_graph(db, org):
     return graph
 
 
-def dependency_graph(graph, *, include_inferred=True):
+def dependency_graph(graph, *, include_inferred=True, include_declarations=True, include_findings=False):
     result = nx.DiGraph()
     result.add_nodes_from(graph.nodes)
     for source, target, data in graph.edges(data=True):
         if not include_inferred and data.get("provenance") == "inferred":
             continue
+        attrs = data.get("attributes") or {}
+        if not include_declarations and (
+            attrs.get("declaration_only") or attrs.get("deployment_state") == "declared"
+        ) and data.get("provenance") != "confirmed":
+            continue
         relation = data["rel_type"]
-        if relation in {"DEPENDS_ON", "DEPLOYED_ON", "ACCESSES", "CONTAINS", "REQUIRES", "AFFECTED_BY"}:
+        if relation in {"DEPENDS_ON", "DEPLOYED_ON", "ACCESSES", "CONTAINS", "REQUIRES"} or (
+            include_findings and relation == "AFFECTED_BY"
+        ):
             result.add_edge(source, target)
         elif relation in {"SUPPORTS", "BLOCKS"}:
             result.add_edge(target, source)
@@ -130,7 +154,8 @@ def dependency_graph(graph, *, include_inferred=True):
 
 
 def blast_radius(graph, node, *, include_inferred=True):
-    return nx.ancestors(dependency_graph(graph, include_inferred=include_inferred), node) | {node}
+    deps = dependency_graph(graph, include_inferred=include_inferred, include_findings=True)
+    return nx.ancestors(deps, node) | {node}
 
 
 def components(graph, cycles_only=False):
