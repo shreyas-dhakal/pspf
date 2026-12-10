@@ -1,0 +1,457 @@
+{
+  "framework": {
+    "key": "pspf-direction-002-2026",
+    "name": "PSPF Direction 002-2026 - Strengthening Commonwealth Cyber Posture Against AI-Enabled Risks",
+    "jurisdiction": "AU-Commonwealth",
+    "authority": "Department of Home Affairs (Secretary)"
+  },
+  "version": {
+    "version": "2026-09",
+    "issued_on": "2026-09-29",
+    "source_urls": [
+      "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf",
+      "https://www.protectivesecurity.gov.au/publications-library/direction-002-2026-strengthening-commonwealth-cyber-posture-against-ai-enabled-risks"
+    ],
+    "source_document_sha256": "43ef3f509010d315f5bf755b1f581c717c10db39add744dbff630ec2d38a4a46",
+    "verification_notes": [
+      "Requirements transcribed from the official 2-page PDF fetched on 2026-12-10 (sha256 above). Text is quoted from the PDF; only statements made in the PDF are encoded.",
+      "Issue date 29 September 2026 is per the product specification; the day number is garbled in the PDF's extracted text layer and should be confirmed against the PDF.",
+      "The publication page and Policy Explanatory Note 002-2026 were NOT retrievable/verified; no explanatory-note content is encoded. The PDF says the Note was to be issued by 13 October 2026.",
+      "Footnote 1 (PSPF section 13.7 legacy criteria) and footnote 3 (PSPF Requirement 0098) are quoted by the Direction; they are used by the product as definitions, not as additional requirements.",
+      "The Direction states the Accountable Authority may seek a reporting exemption for a legitimate business reason, limited to national security functions. This is an option, not an encoded requirement.",
+      "Deadlines: 31 March 2027 (items 1-3); 31 December 2026 for SoGS items (item 4). Both stated in the PDF.",
+      "The 'required_evidence' lists are PRODUCT-DEFINED evidence expectations for assessing completion; they are not stated by the Direction."
+    ]
+  },
+  "requirements": [
+    {
+      "key": "D002-2026.PRE.BALANCE",
+      "parent_key": null,
+      "obligation_type": "mandatory",
+      "text": "Entities must balance system availability with security, particularly where systems are public facing.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Preamble (p.1)",
+      "source_section": "Preamble (p.1)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "balance_decision_record",
+          "description": "Documented decision record showing how availability and security were balanced for public facing systems",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "human_attestation",
+      "deadline": null,
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": "Organisation attestation; the platform cannot verify this"
+    },
+    {
+      "key": "D002-2026.PRE.SOGS-PRIORITY",
+      "parent_key": null,
+      "obligation_type": "recommendation",
+      "text": "When implementing this Direction, entities should prioritise resilience in their Systems of Government Significance (SoGS), the Australian Government's most critical digital services.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Preamble (p.1)",
+      "source_section": "Preamble (p.1)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [],
+      "assessment_method": "human_attestation",
+      "deadline": null,
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.PRE.VULN-PATCH",
+      "parent_key": null,
+      "obligation_type": "recommendation",
+      "text": "Entities should strengthen existing vulnerability and patch management processes for their entire technology estate by recognising the shortened time between vulnerability discovery and exploitation, and by rapidly patching vulnerabilities deemed critical by vendors or internal vulnerability management processes.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Preamble (p.1)",
+      "source_section": "Preamble (p.1)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [],
+      "assessment_method": "human_attestation",
+      "deadline": null,
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.PRE.ADVISORY",
+      "parent_key": null,
+      "obligation_type": "recommendation",
+      "text": "Entities should also apply the advice provided in Policy Advisory 001-2026 - Cyber Security Readiness in the Frontier AI Era.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Preamble (p.1)",
+      "source_section": "Preamble (p.1)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [],
+      "assessment_method": "human_attestation",
+      "deadline": null,
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.1",
+      "parent_key": null,
+      "obligation_type": "mandatory",
+      "text": "Conduct a Legacy Technology Stocktake to identify all legacy technology systems managed by, or on behalf of, the entity. Agencies remain responsible for determining the appropriate depth and scope of their assessment and should prioritise public facing services.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 1 (p.2)",
+      "source_section": "Item 1 (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "scope_defined",
+          "description": "A documented assessment scope exists",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "scope_defined"
+        },
+        {
+          "key": "inventory_present",
+          "description": "A technology inventory (assets) has been collected within the scope",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "inventory_present"
+        },
+        {
+          "key": "legacy_classification_run",
+          "description": "Legacy classifications have been computed for inventoried assets",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "classifications_present"
+        },
+        {
+          "key": "exposure_recorded",
+          "description": "External exposure (public facing) is recorded for assets so public facing services can be prioritised",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "exposure_recorded"
+        },
+        {
+          "key": "on_behalf_systems_recorded",
+          "description": "Systems managed on behalf of government entities are recorded (informational; zero may be legitimate)",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "on_behalf_recorded"
+        },
+        {
+          "key": "stocktake_scope_depth_statement",
+          "description": "Documented statement of the depth and scope of the stocktake chosen by the entity",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": "accountable_authority_delegate",
+      "review_requirement": "Organisation confirms completion; the platform does not verify regulatory conformity"
+    },
+    {
+      "key": "D002-2026.1.PUBLIC-FACING",
+      "parent_key": "D002-2026.1",
+      "obligation_type": "recommendation",
+      "text": "Agencies ... should prioritise public facing services.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 1 (p.2)",
+      "source_section": "Item 1 (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "exposure_recorded",
+          "description": "External exposure recorded for assets",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "exposure_recorded"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.2",
+      "parent_key": null,
+      "obligation_type": "mandatory",
+      "text": "Develop and maintain a Legacy Technology Risk Management Plan for systems identified in the stocktake, incorporated into the entity's cyber security strategy and uplift plan. The plan must include:",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 2 (p.2) and footnote 3",
+      "source_section": "Item 2 (p.2) and footnote 3",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "plan_document",
+          "description": "A Legacy Technology Risk Management Plan document exists in the platform",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "plan_document"
+        },
+        {
+          "key": "plan_owner_approval",
+          "description": "The plan has an approval record by an accountable person",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "plan_approved"
+        },
+        {
+          "key": "strategy_uplift_linkage",
+          "description": "Evidence the plan is incorporated into the entity's cyber security strategy and uplift plan (PSPF Requirement 0098 per footnote 3)",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": "accountable_authority_delegate",
+      "review_requirement": "Organisation confirms; footnote 3 states PSPF Requirement 0098 mandates the cyber security strategy and uplift plan"
+    },
+    {
+      "key": "D002-2026.2.a",
+      "parent_key": "D002-2026.2",
+      "obligation_type": "mandatory",
+      "text": "A target to reduce legacy technology systems within the entity's technology estate commensurate with entity's risk tolerance and appetite",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 2(a) (p.2)",
+      "source_section": "Item 2(a) (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "reduction_target",
+          "description": "An approved, measurable reduction target with a frozen baseline exists",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "reduction_target"
+        },
+        {
+          "key": "risk_tolerance_alignment",
+          "description": "Evidence the target is commensurate with the entity's risk tolerance and appetite",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.2.b",
+      "parent_key": "D002-2026.2",
+      "obligation_type": "mandatory",
+      "text": "Prioritisation strategies that support delivery of the reduction target",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 2(b) (p.2)",
+      "source_section": "Item 2(b) (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "prioritisation_method",
+          "description": "A prioritisation roadmap/projects derived from a documented method exist",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "prioritisation"
+        },
+        {
+          "key": "prioritisation_methodology_doc",
+          "description": "Documented prioritisation decision methodology",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.2.c",
+      "parent_key": "D002-2026.2",
+      "obligation_type": "mandatory",
+      "text": "Mitigations to address risks arising from continued sustainment of legacy technology systems",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 2(c) (p.2)",
+      "source_section": "Item 2(c) (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "mitigations",
+          "description": "Documented proposed or implemented mitigation/treatment options for risks",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "mitigations"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.2.d",
+      "parent_key": "D002-2026.2",
+      "obligation_type": "mandatory",
+      "text": "Procedures to identify areas to rationalise the entity's technology estate",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 2(d) (p.2)",
+      "source_section": "Item 2(d) (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "rationalisation_candidates",
+          "description": "Rationalisation opportunities have been identified/assessed",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "rationalisation"
+        },
+        {
+          "key": "rationalisation_procedure_doc",
+          "description": "Documented rationalisation assessment procedure",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.3",
+      "parent_key": null,
+      "obligation_type": "mandatory",
+      "text": "Report completion of the Legacy Technology Stocktake and provide a copy of the Legacy Technology Risk Management Plan to the Department of Home Affairs' Commonwealth Security Policy Branch",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 3 (p.2)",
+      "source_section": "Item 3 (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "source_section": "Introductory paragraph, PSPF Direction 002-2026 p.1"
+      },
+      "required_evidence": [
+        {
+          "key": "report_to_home_affairs_record",
+          "description": "Organisation-supplied record that completion was reported and the plan copy provided to the Department of Home Affairs (the platform never submits anything to government)",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "human_attestation",
+      "deadline": "2027-03-31",
+      "associated_controls": [],
+      "responsible_role": "accountable_authority_delegate",
+      "review_requirement": "Organisation attestation only; this platform performs no external submission"
+    },
+    {
+      "key": "D002-2026.4",
+      "parent_key": null,
+      "obligation_type": "mandatory",
+      "text": "By 31 December 2026 all entities operating SoGS must also incorporate the SoGS Risk Reduction Measures outlined in the Policy Explanatory Note 002-2026 for their declared SoGS and report completion of the legacy technology stocktake of their SoGS, noting that agencies remain responsible for determining the appropriate depth and scope of their assessment.",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 4 (p.2)",
+      "source_section": "Item 4 (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "condition": "entity operates declared Systems of Government Significance (SoGS)",
+        "source_section": "Item 4, PSPF Direction 002-2026 p.2"
+      },
+      "required_evidence": [],
+      "assessment_method": "human_attestation",
+      "deadline": "2026-12-31",
+      "associated_controls": [],
+      "responsible_role": "accountable_authority_delegate",
+      "review_requirement": null
+    },
+    {
+      "key": "D002-2026.4.a",
+      "parent_key": "D002-2026.4",
+      "obligation_type": "mandatory",
+      "text": "incorporate the SoGS Risk Reduction Measures outlined in the Policy Explanatory Note 002-2026 for their declared SoGS",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 4 (p.2)",
+      "source_section": "Item 4 (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "condition": "entity operates declared Systems of Government Significance (SoGS)",
+        "source_section": "Item 4, PSPF Direction 002-2026 p.2"
+      },
+      "required_evidence": [
+        {
+          "key": "sogs_measures_evidence",
+          "description": "Organisation-supplied evidence that the SoGS Risk Reduction Measures from Policy Explanatory Note 002-2026 were incorporated. NOTE: the measures themselves are not encoded here because the Explanatory Note content is not part of the verified source set; an authorised user may import it as guidance.",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "human_attestation",
+      "deadline": "2026-12-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": "Requirement detail depends on Policy Explanatory Note 002-2026, not encoded"
+    },
+    {
+      "key": "D002-2026.4.b",
+      "parent_key": "D002-2026.4",
+      "obligation_type": "mandatory",
+      "text": "report completion of the legacy technology stocktake of their SoGS",
+      "authoritative_source": "https://www.protectivesecurity.gov.au/system/files/2026-09/pspf-direction-002-2026_0.pdf#Item 4 (p.2)",
+      "source_section": "Item 4 (p.2)",
+      "applicability": {
+        "applies_to": "Non-corporate Commonwealth entities subject to the Public Governance, Performance and Accountability Act 2013",
+        "condition": "entity operates declared Systems of Government Significance (SoGS)",
+        "source_section": "Item 4, PSPF Direction 002-2026 p.2"
+      },
+      "required_evidence": [
+        {
+          "key": "sogs_scope_declared",
+          "description": "An assessment scope flagged as containing SoGS exists with inventoried assets",
+          "source": "platform",
+          "origin": "product-defined evidence expectation (not stated in the Direction)",
+          "collector": "sogs_scope_inventory"
+        },
+        {
+          "key": "sogs_stocktake_report_record",
+          "description": "Organisation-supplied record that completion of the SoGS stocktake was reported",
+          "source": "manual",
+          "origin": "product-defined evidence expectation (not stated in the Direction)"
+        }
+      ],
+      "assessment_method": "platform_evidence+human_review",
+      "deadline": "2026-12-31",
+      "associated_controls": [],
+      "responsible_role": null,
+      "review_requirement": null
+    }
+  ]
+}
