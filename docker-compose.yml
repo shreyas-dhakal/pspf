@@ -2,6 +2,9 @@ name: legacy-intelligence
 
 x-backend-env: &backend-env
   env_file: .env
+  volumes:
+    - storage:/data/storage
+    - scancache:/home/appuser/.cache
   environment:
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-legacyintel}:${POSTGRES_PASSWORD:-legacyintel}@db:5432/${POSTGRES_DB:-legacyintel}
     REDIS_URL: redis://redis:6379/0
@@ -39,9 +42,7 @@ services:
     <<: *backend-env
     command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     ports:
-      - "8000:8000"
-    volumes:
-      - storage:/data/storage
+      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -57,8 +58,6 @@ services:
       dockerfile: apps/backend/Dockerfile
     <<: *backend-env
     command: ["celery", "-A", "app.jobs.celery_app", "worker", "-l", "info", "-Q", "default,scans,ai,reports"]
-    volumes:
-      - storage:/data/storage
     depends_on:
       backend: {condition: service_healthy}
     # Scanners (syft/grype/trivy) run inside the worker image as unprivileged
@@ -71,7 +70,7 @@ services:
       context: .
       dockerfile: apps/backend/Dockerfile
     <<: *backend-env
-    command: ["celery", "-A", "app.jobs.celery_app", "beat", "-l", "info"]
+    command: ["celery", "-A", "app.jobs.celery_app", "beat", "-l", "info", "-s", "/tmp/celerybeat-schedule"]
     depends_on:
       backend: {condition: service_healthy}
 
@@ -81,7 +80,7 @@ services:
       args:
         NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://localhost:8000}
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
       backend: {condition: service_healthy}
 
@@ -89,3 +88,4 @@ volumes:
   pgdata:
   redisdata:
   storage:
+  scancache:

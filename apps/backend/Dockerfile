@@ -13,11 +13,12 @@ RUN curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | 
  && curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin ${GRYPE_VERSION} \
  && curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin ${TRIVY_VERSION}
 
-RUN useradd -m -u 10001 appuser && mkdir -p /data/storage && chown -R appuser /data
+RUN useradd -m -u 10001 appuser && mkdir -p /data/storage /home/appuser/.cache && chown -R appuser /data /home/appuser
 WORKDIR /srv/backend
-COPY apps/backend/pyproject.toml ./
-RUN pip install -e ".[dev]" || pip install .
+COPY apps/backend/requirements.lock.txt ./
+RUN pip install -r requirements.lock.txt
 COPY apps/backend/ ./
+RUN pip install --no-deps -e .
 COPY knowledge/ /srv/knowledge/
 ENV KNOWLEDGE_ROOT=/srv/knowledge
 USER appuser
