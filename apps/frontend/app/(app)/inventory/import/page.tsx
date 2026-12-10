@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader, Section } from "@/components/app/page-header";
 import { JobProgress } from "@/components/app/job-progress";
@@ -26,13 +27,13 @@ interface Source {
 }
 
 const SOURCES: Source[] = [
-  { id: "csv", kind: "file", title: "CSV inventory", blurb: "Spreadsheet export of assets, owners, versions and environments.", accept: ".csv,text/csv", template: "csv" },
-  { id: "json", kind: "file", title: "JSON inventory", blurb: "Structured asset list following the platform schema.", accept: ".json,application/json", template: "json" },
+  { id: "csv", kind: "file", title: "CSV inventory", blurb: "Spreadsheet export of assets, owners, versions and environments.", accept: ".csv,text/csv", template: "inventory.csv" },
+  { id: "json", kind: "file", title: "JSON inventory", blurb: "Structured asset list following the platform schema.", accept: ".json,application/json", template: "inventory.schema.json" },
   { id: "repo_zip", kind: "file", title: "Repository archive (ZIP)", blurb: "Source archive. Manifests and lockfiles are parsed; uploaded code is never executed.", accept: ".zip,application/zip" },
   { id: "cyclonedx", kind: "file", title: "CycloneDX SBOM", blurb: "CycloneDX JSON software bill of materials.", accept: ".json,application/json" },
   { id: "spdx", kind: "file", title: "SPDX SBOM", blurb: "SPDX JSON software bill of materials.", accept: ".json,application/json" },
   { id: "osquery", kind: "file", title: "osquery export", blurb: "JSON results from the osquery packs shipped with the platform.", accept: ".json,.jsonl,application/json" },
-  { id: "infra", kind: "file", title: "Infrastructure inventory", blurb: "Host / network / cloud inventory export.", accept: ".csv,.json", template: "infra" },
+  { id: "infra", kind: "file", title: "Infrastructure inventory", blurb: "Host / network / cloud inventory export.", accept: ".csv,.json", template: "infra.csv" },
   { id: "git", kind: "git", title: "Git repository", blurb: "Clone from an allow-listed host. Read-only." },
   { id: "docker-image", kind: "docker", title: "Container image", blurb: "Image reference from an allow-listed registry. Scanned, never run." },
 ];
@@ -67,7 +68,7 @@ export default function ImportWizardPage() {
   const [source, setSource] = React.useState<Source | null>(null);
   const [file, setFile] = React.useState<File | null>(null);
   const [url, setUrl] = React.useState("");
-  const [ref, setRef] = React.useState("");
+  const [authorised, setAuthorised] = React.useState(false);
   const [jobId, setJobId] = React.useState<string | null>(null);
 
   const start = useOrgMutation(
@@ -81,10 +82,10 @@ export default function ImportWizardPage() {
         form.append("file", file);
         return api<{ job_id?: string; id?: string }>("/imports", { method: "POST", form });
       }
-      if (source.kind === "git") return api<{ job_id?: string; id?: string }>("/imports/git", { body: { url, ref: ref || null, scope_id: scope?.id ?? null } });
-      return api<{ job_id?: string; id?: string }>("/imports/docker-image", { body: { image: url, scope_id: scope?.id ?? null } });
+      if (source.kind === "git") return api<{ job_id?: string; id?: string }>("/imports/git", { body: { url, authorised, scope_id: scope?.id ?? null } });
+      return api<{ job_id?: string; id?: string }>("/imports/docker-image", { body: { image: url, authorised, scope_id: scope?.id ?? null } });
     },
-    { invalidate: [["assets"], ["applications"], ["jobs"]], onSuccess: (r) => setJobId(r.job_id ?? r.id ?? null) },
+    { invalidate: [["assets"], ["applications"], ["jobs"], ["estate"]], onSuccess: (r) => setJobId(r.job_id ?? r.id ?? null) },
   );
 
   if (!canImport) return <EmptyState title="Import requires the analyst role" description="Ask an organisation admin to raise your role." />;
@@ -110,7 +111,7 @@ export default function ImportWizardPage() {
               role="radio"
               aria-checked={source?.id === s.id}
               tabIndex={0}
-              onClick={() => { setSource(s); setFile(null); setJobId(null); }}
+              onClick={() => { setSource(s); setFile(null); setJobId(null); setAuthorised(false); }}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setSource(s), setFile(null), setJobId(null))}
               className={cn("cursor-pointer rounded-lg border p-3 text-left transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 outline-none", source?.id === s.id && "border-foreground bg-muted/40")}
             >
@@ -145,16 +146,14 @@ export default function ImportWizardPage() {
                   <Label htmlFor="imp-url">{source.kind === "git" ? "Repository URL" : "Image reference"}</Label>
                   <Input id="imp-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={source.kind === "git" ? "https://github.com/org/repo" : "registry.example/org/image:tag"} required />
                 </div>
-                {source.kind === "git" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="imp-ref">Branch or tag (optional)</Label>
-                    <Input id="imp-ref" value={ref} onChange={(e) => setRef(e.target.value)} />
-                  </div>
-                )}
+                <div className="flex items-start gap-2">
+                  <Checkbox id="imp-auth" checked={authorised} onCheckedChange={(c) => setAuthorised(!!c)} />
+                  <Label htmlFor="imp-auth" className="font-normal leading-snug">I am authorised to assess this {source.kind === "git" ? "repository" : "image"}. The platform only reads it; code is never executed.</Label>
+                </div>
                 <p className="text-xs text-muted-foreground">Only allow-listed hosts are accepted by the backend; others are rejected.</p>
               </>
             )}
-            <Button type="submit" disabled={start.isPending || (source.kind === "file" ? !file : !url)}>
+            <Button type="submit" disabled={start.isPending || (source.kind === "file" ? !file : !url || !authorised)}>
               {start.isPending ? "Starting…" : "Start import"}
             </Button>
           </form>

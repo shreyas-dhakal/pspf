@@ -120,7 +120,8 @@ export function ResourceTable(p: ResourceTableProps) {
   const list = useOrgList<Row>([p.queryKey], p.endpoint, query, { refetchInterval: p.refetchInterval });
 
   const rows = React.useMemo(() => {
-    let r = list.data?.items ?? [];
+    // Some history endpoints return rows keyed by `snapshot_id` etc.; keep a stable unique id for selection and keys.
+    let r = (list.data?.items ?? []).map((x, i) => (x.id ? x : { ...x, id: String(x.snapshot_id ?? x.finding_id ?? `row-${i}`) }));
     if (p.clientFilter) r = r.filter(p.clientFilter);
     for (const [k, v] of Object.entries(filterVals)) {
       if (!v) continue;

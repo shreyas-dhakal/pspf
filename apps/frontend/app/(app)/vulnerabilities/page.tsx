@@ -5,18 +5,17 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/app/page-header";
 import { ResourceTable, type ColumnSpec } from "@/components/app/resource-table";
 import { StatusUpdateDialog } from "@/components/app/status-update-dialog";
-import { StatusBadge } from "@/components/app/badges";
 import { useAuth } from "@/lib/auth";
-import { hasRole, type Row } from "@/lib/api";
+import { api, hasRole, type Row } from "@/lib/api";
 import { SEVERITIES, VULN_STATUS } from "@/lib/enums";
 
 const COLUMNS: ColumnSpec[] = [
-  { key: "vulnerability.primary_id", header: "Vulnerability", render: (r) => <span className="font-mono text-xs font-medium">{String((r.vulnerability as { primary_id?: string } | undefined)?.primary_id ?? r.primary_id ?? r.vulnerability_id ?? "—")}</span> },
-  { key: "vulnerability.severity", header: "Severity", render: (r) => <StatusBadge value={(r.vulnerability as { severity?: string } | undefined)?.severity ?? r.severity} /> },
-  { key: "vulnerability.cvss_score", header: "CVSS", kind: "num" },
-  { key: "vulnerability.epss_score", header: "EPSS", kind: "num" },
-  { key: "vulnerability.kev_listed", header: "Known exploited (KEV)", kind: "bool" },
-  { key: "asset.name", header: "Asset", render: (r) => String((r.asset as { name?: string } | undefined)?.name ?? r.asset_name ?? r.asset_id ?? "—") },
+  { key: "primary_id", header: "Vulnerability", kind: "mono" },
+  { key: "severity", header: "Severity", kind: "badge" },
+  { key: "cvss_score", header: "CVSS", kind: "num" },
+  { key: "epss_score", header: "EPSS", kind: "num" },
+  { key: "known_exploitation", header: "Known exploitation (KEV)", kind: "badge" },
+  { key: "asset_name", header: "Asset" },
   { key: "installed_version", header: "Installed", kind: "mono" },
   { key: "fixed_versions", header: "Fixed in", kind: "list" },
   { key: "match_confidence", header: "Match confidence", kind: "badge" },
@@ -24,6 +23,7 @@ const COLUMNS: ColumnSpec[] = [
   { key: "status", header: "Status", kind: "badge" },
   { key: "change_state", header: "Change", kind: "badge", hidden: true },
   { key: "status_justification", header: "Justification", hidden: true },
+  { key: "component_purl", header: "Component purl", kind: "mono", hidden: true },
 ];
 
 export default function VulnerabilitiesPage() {
@@ -55,7 +55,8 @@ export default function VulnerabilitiesPage() {
           rows={dlg.rows}
           basePath="/vulnerabilities"
           statuses={VULN_STATUS}
-          invalidate={[["vulnerabilities"], ["legacy"]]}
+          submitOne={(r, status, justification) => api(`/vulnerabilities/${r.id}/status`, { method: "PATCH", body: { status, justification } })}
+          invalidate={[["vulnerabilities"], ["ov"]]}
           noun="finding"
           onDone={dlg.clear}
         />

@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/badges";
 import { useOrgQuery } from "@/lib/hooks";
+import { useEstate } from "@/lib/estate";
 import { useAuth } from "@/lib/auth";
 import { ApiError, type Row } from "@/lib/api";
 import { asArray, daysUntil, fmtDate, fmtNum, get, label } from "@/lib/format";
@@ -40,11 +41,25 @@ function Panel({ title, children, className }: { title: string; children: React.
   return <Card size="sm" className={className}><CardHeader><CardTitle className="text-sm">{title}</CardTitle></CardHeader><CardContent>{children}</CardContent></Card>;
 }
 
+function ScanRow({ scan, withDiff }: { scan: Row; withDiff: boolean }) {
+  const diff = useOrgQuery<Obj>(["ov", "scan-diff", scan.id], `/scans/${scan.id}/diff`, { enabled: withDiff });
+  const inv = diff.data?.inventory_changes as Obj | null | undefined;
+  const summary = inv && typeof inv === "object" ? Object.entries(inv).map(([k, v]) => [k, Array.isArray(v) ? v.length : typeof v === "number" ? v : v && typeof v === "object" ? Object.keys(v as object).length : null] as const).filter(([, n]) => n !== null) : [];
+  return (
+    <li className="py-1.5"><div className="flex justify-between gap-2"><span>{fmtDate(scan.taken_at ?? scan.created_at)}</span><span className="text-xs text-muted-foreground">{fmtNum(scan.asset_count)} assets · {fmtNum(scan.finding_count)} findings</span></div>
+      {summary.length > 0 && <p className="text-xs text-muted-foreground">Since previous: {summary.map(([k, n]) => `${label(k)} ${n}`).join(" · ")}</p>}</li>
+  );
+}
+
 export default function OverviewPage() {
   const { scope } = useAuth();
   const q = { scope_id: scope?.id };
-  const assets = useOrgQuery<number | undefined>(["ov", "assets"], "/assets", { query: { ...q, page_size: 1 }, select: (r) => (r as { total?: number })?.total ?? (Array.isArray(r) ? r.length : undefined) });
+  const estate = useEstate();
   const legacy = useOrgQuery<Obj>(["ov", "legacy"], "/legacy/summary", { query: q });
+  const es = estate.data;
+  const unsupported = es ? [...es.lifecycle.values()].filter((l) => l.state === "eol" || l.state === "end_all_verified_support").length : undefined;
+  const publicLegacy = es ? es.assets.filter((a) => a.external_exposure === "public" && ["confirmed_legacy", "potential_legacy"].includes(String(es.legacy.get(String(a.id))?.state))).length : undefined;
+  const capHint = es?.truncated ? "first 1,000 records" : undefined;
   const risks = useOrgQuery<Obj>(["ov", "risks"], "/assessments/overview");
   const deadlines = useOrgQuery<Row[]>(["ov", "deadlines"], "/lifecycle/upcoming", { query: { ...q, page_size: 8 }, select: asList });
   const targets = useOrgQuery<Row[]>(["ov", "targets"], "/targets", { query: { ...q, page_size: 6 }, select: asList });
@@ -53,26 +68,26 @@ export default function OverviewPage() {
   const actions = useOrgQuery<Row[]>(["ov", "actions"], "/treatments", { query: { ...q, status: "proposed", page_size: 50 }, select: (r) => asList(r).filter((x) => x.status === "proposed").sort((a, b) => Number(b.expected_risk_reduction ?? 0) - Number(a.expected_risk_reduction ?? 0)).slice(0, 5) });
 
   const L = legacy.data;
-  const byState = (L?.by_state ?? L?.counts ?? L) as Obj | undefined;
+  const byState = (L?.counts ?? {}) as Obj;
   const legacyBars = LEGACY_STATES.filter((s) => typeof byState?.[s] === "number").map((s) => ({ name: label(s), value: byState![s] as number, state: s }));
   const R = risks.data;
   const ratingSrc = (R?.current_residual_ratings ?? {}) as Record<string, number>;
   const ratingBars = Object.entries(ratingSrc).filter(([, v]) => typeof v === "number").map(([key, value]) => ({ key, name: label(key), value }));
   const polSrc = (policy.data?.by_status ?? policy.data) as Obj | undefined;
   const policyBars = REQUIREMENT_STATUS.filter((s) => typeof polSrc?.[s] === "number").map((s) => ({ name: label(s), value: polSrc![s] as number }));
-  const covered = num(L, "coverage.assessed", "assessed", "classified");
-  const total = num(L, "coverage.total", "total") ?? assets.data;
+  const classified = L ? Object.values(byState).reduce<number>((n, v) => n + (typeof v === "number" ? v : 0), 0) : undefined;
+  const total = classified !== undefined && typeof L?.unassessed === "number" ? classified + (L.unassessed as number) : es?.assetTotal;
 
   return (
     <>
       <PageHeader title="Overview" description={scope ? `Assessment scope: ${scope.name}. Every figure below is read from persisted data; items the backend does not report show as not reported.` : "Every figure is read from persisted data."} />
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">
-        <Tile title="Discovered technology assets" value={assets.data} href="/inventory" loading={assets.isLoading} error={assets.error} />
-        <Tile title="Assessment coverage" value={covered} hint={total !== undefined ? `of ${fmtNum(total)} assets classified` : undefined} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
+        <Tile title="Discovered technology assets" value={es?.assetTotal} href="/inventory" loading={estate.isLoading} error={estate.error} />
+        <Tile title="Assessment coverage" value={classified} hint={total !== undefined ? `of ${fmtNum(total)} assets classified` : undefined} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
         <Tile title="Confirmed legacy" value={num(byState, "confirmed_legacy")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
         <Tile title="Potential legacy" value={num(byState, "potential_legacy")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
-        <Tile title="Unsupported technology" value={num(L, "unsupported", "unsupported_count")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
-        <Tile title="Public-facing legacy" value={num(L, "public_facing", "public_facing_legacy")} href="/legacy" loading={legacy.isLoading} error={legacy.error} />
+        <Tile title="Unsupported technology" value={unsupported} hint={capHint ?? "end-of-life or no verified support"} href="/legacy" loading={estate.isLoading} error={estate.error} />
+        <Tile title="Public-facing legacy" value={publicLegacy} hint={capHint ?? "confirmed or potential, publicly exposed"} href="/legacy" loading={estate.isLoading} error={estate.error} />
         <Tile title="Critical risks (residual)" value={num(R, "current_residual_ratings.critical")} href="/risks" loading={risks.isLoading} error={risks.error} />
       </div>
 
@@ -103,13 +118,12 @@ export default function OverviewPage() {
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="Upcoming support deadlines">
           {deadlines.isLoading ? <LoadingBlock className="h-40" /> : deadlines.error ? <ErrorState error={deadlines.error} onRetry={() => deadlines.refetch()} /> : (deadlines.data?.length ?? 0) === 0 ? <EmptyState title="No upcoming deadlines" description="Deadlines come from resolved lifecycle records. Unknown dates are not listed." /> : (
-            <ul className="divide-y text-sm">{deadlines.data!.map((d) => { const date = (d.date ?? d.standard_support_end ?? d.extended_support_end) as string | undefined; const n = daysUntil(date); return (
-              <li key={d.id} className="flex items-center justify-between gap-2 py-1.5"><Link className="truncate underline-offset-4 hover:underline" href={`/assets/${(d.asset_id as string) ?? d.id}`}>{String(get(d, "asset.name|asset_name|name") ?? "Asset")}</Link><span className="whitespace-nowrap text-xs text-muted-foreground">{fmtDate(date)}{n !== null && ` · ${n < 0 ? `${-n}d ago` : `${n}d`}`}</span></li>); })}</ul>)}
+            <ul className="divide-y text-sm">{deadlines.data!.map((d) => { const date = (d.standard_support_end ?? d.extended_support_end) as string | undefined; const n = daysUntil(date); return (
+              <li key={d.id} className="flex items-center justify-between gap-2 py-1.5"><Link className="truncate underline-offset-4 hover:underline" href={`/assets/${(d.asset_id as string) ?? d.id}`}>{String(get(d, "asset_name") ?? "Asset")}</Link><span className="whitespace-nowrap text-xs text-muted-foreground">{fmtDate(date)}{n !== null && ` · ${n < 0 ? `${-n}d ago` : `${n}d`}`}</span></li>); })}</ul>)}
         </Panel>
         <Panel title="Recent inventory changes">
           {scans.isLoading ? <LoadingBlock className="h-40" /> : scans.error ? <ErrorState error={scans.error} onRetry={() => scans.refetch()} /> : (scans.data?.length ?? 0) === 0 ? <EmptyState title="No scans recorded" description="Each import or scan records a snapshot so changes can be diffed." action={{ label: "Import inventory", href: "/inventory/import" }} /> : (
-            <ul className="divide-y text-sm">{scans.data!.map((s) => { const diff = (s.diff_from_previous ?? {}) as Obj; return (
-              <li key={s.id} className="py-1.5"><div className="flex justify-between"><span>{fmtDate(s.taken_at ?? s.created_at)}</span><span className="text-xs text-muted-foreground">{fmtNum(s.asset_count)} assets · {fmtNum(s.finding_count)} findings</span></div>{Object.keys(diff).length > 0 && <p className="text-xs text-muted-foreground">{Object.entries(diff).filter(([, v]) => typeof v === "number").map(([k, v]) => `${label(k)}: ${v}`).join(" · ")}</p>}</li>); })}</ul>)}
+            <ul className="divide-y text-sm">{scans.data!.map((s, i) => <ScanRow key={s.id} scan={s} withDiff={i < 3} />)}</ul>)}
         </Panel>
         <Panel title="Highest-priority recommended actions">
           {actions.isLoading ? <LoadingBlock className="h-40" /> : actions.error ? <ErrorState error={actions.error} onRetry={() => actions.refetch()} /> : (actions.data?.length ?? 0) === 0 ? <EmptyState title="No proposed actions" description="Treatment options are proposed once risks are assessed." action={{ label: "Open treatment plans", href: "/treatments" }} /> : (

@@ -23,14 +23,14 @@ const COMPONENT_COLS: ColumnSpec[] = [
   { key: "licenses", header: "Licences", kind: "list" }, { key: "locations", header: "Locations", kind: "list", hidden: true },
 ];
 const VULN_COLS: ColumnSpec[] = [
-  { key: "vulnerability.primary_id", header: "Vulnerability", render: (r) => <span className="font-mono text-xs">{String((r.vulnerability as Obj | undefined)?.primary_id ?? r.primary_id ?? r.vulnerability_id ?? "—")}</span> },
-  { key: "vulnerability.severity", header: "Severity", render: (r) => <StatusBadge value={(r.vulnerability as Obj | undefined)?.severity ?? r.severity} /> },
-  { key: "vulnerability.cvss_score", header: "CVSS", kind: "num" }, { key: "installed_version", header: "Installed", kind: "mono" },
+  { key: "primary_id", header: "Vulnerability", kind: "mono" },
+  { key: "severity", header: "Severity", kind: "badge" },
+  { key: "cvss_score", header: "CVSS", kind: "num" }, { key: "installed_version", header: "Installed", kind: "mono" },
   { key: "fixed_versions", header: "Fixed in", kind: "list" }, { key: "status", header: "Status", kind: "badge" }, { key: "match_confidence", header: "Confidence", kind: "badge" },
 ];
 const RISK_COLS: ColumnSpec[] = [
-  { key: "title", header: "Risk scenario" }, { key: "inherent_rating", header: "Inherent", kind: "badge" }, { key: "residual_rating", header: "Residual", kind: "badge" },
-  { key: "review_status", header: "Review", kind: "badge" }, { key: "evidence_quality", header: "Evidence", kind: "badge" },
+  { key: "title", header: "Risk scenario" }, { key: "assessment.inherent_rating", header: "Inherent", kind: "badge" }, { key: "assessment.residual_rating", header: "Residual", kind: "badge" },
+  { key: "review_status", header: "Review", kind: "badge" }, { key: "assessment.evidence_quality", header: "Evidence", kind: "badge" },
 ];
 const TREAT_COLS: ColumnSpec[] = [
   { key: "kind", header: "Option", kind: "badge" }, { key: "description", header: "Description" }, { key: "status", header: "Status", kind: "badge" },
@@ -41,7 +41,7 @@ const EVIDENCE_COLS: ColumnSpec[] = [
   { key: "verification_status", header: "Verification", kind: "badge" }, { key: "collected_at", header: "Collected", kind: "datetime" },
 ];
 const HISTORY_COLS: ColumnSpec[] = [
-  { key: "created_at", header: "When", kind: "datetime" }, { key: "action", header: "Change" }, { key: "actor", header: "By" }, { key: "summary", header: "Detail" },
+  { key: "taken_at", header: "Snapshot taken", kind: "datetime" }, { key: "asset", header: "Observed change (inventory diff)", render: (r) => <code className="text-xs">{JSON.stringify(r.asset)}</code> },
 ];
 
 export default function AssetDetailPage() {
@@ -84,7 +84,7 @@ export default function AssetDetailPage() {
                     {d.criteria != null && (
                       <table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1 font-normal">Criterion</th><th className="font-normal">Result</th><th className="font-normal">Evidence</th></tr></thead>
                         <tbody>{Object.entries(d.criteria as Record<string, { value?: unknown; evidence_ids?: string[] }>).map(([k, v]) => (
-                          <tr key={k} className="border-t"><td className="py-1.5">{label(k)}</td><td>{v?.value === true ? "Yes" : v?.value === false ? "No" : "Unknown"}</td>
+                          <tr key={k} className="border-t"><td className="py-1.5">{label(k)}</td><td>{v?.value === true || v?.value === "true" ? "Yes" : v?.value === false || v?.value === "false" ? "No" : "Unknown"}</td>
                             <td>{asArray<string>(v?.evidence_ids).map((e) => <Link key={e} href={`/evidence?id=${e}`} className="mr-1 font-mono text-xs underline">{e.slice(0, 8)}</Link>)}{!asArray(v?.evidence_ids).length && <span className="text-muted-foreground">none</span>}</td></tr>))}
                         </tbody></table>)}
                     {asArray<string>(d.missing_information).length > 0 && (
@@ -120,7 +120,7 @@ export default function AssetDetailPage() {
           </TabsContent>
 
           <TabsContent value="risk"><ResourceTable queryKey={`asset-${id}-risks`} endpoint="/risks" query={{ asset_id: id }} columns={RISK_COLS} rowHref={() => "/risks"} exportName="asset-risks" emptyTitle="No risk assessments for this asset" emptyDescription="Contextual risk scenarios are generated from findings, lifecycle state and confirmed business context." emptyAction={{ label: "Open risk register", href: "/risks" }} /></TabsContent>
-          <TabsContent value="treatment"><ResourceTable queryKey={`asset-${id}-treatments`} endpoint="/treatments" query={{ asset_id: id }} columns={TREAT_COLS} rowHref={() => "/treatments"} exportName="asset-treatments" emptyTitle="No treatment options" emptyDescription="Treatment options are generated for assessed risks. Recommendations are advisory only." emptyAction={{ label: "Open treatment plans", href: "/treatments" }} /></TabsContent>
+          <TabsContent value="treatment"><ResourceTable queryKey={`asset-${id}-treatments`} endpoint="/treatments" query={{ page_size: 200 }} clientFilter={(r) => asArray<string>(r.asset_ids).includes(id)} columns={TREAT_COLS} rowHref={() => "/treatments"} exportName="asset-treatments" emptyTitle="No treatment options" emptyDescription="Treatment options are generated for assessed risks. Recommendations are advisory only." emptyAction={{ label: "Open treatment plans", href: "/treatments" }} /></TabsContent>
           <TabsContent value="evidence"><ResourceTable queryKey={`asset-${id}-evidence`} endpoint="/evidence" query={{ target_type: "asset", target_id: id }} columns={EVIDENCE_COLS} rowHref={(r) => `/evidence?id=${r.id}`} exportName="asset-evidence" emptyTitle="No evidence linked to this asset" emptyDescription="Evidence is recorded automatically by discovery, lifecycle and scanner jobs, or can be uploaded manually." emptyAction={{ label: "Open evidence explorer", href: "/evidence" }} /></TabsContent>
           <TabsContent value="history"><ResourceTable queryKey={`asset-${id}-history`} endpoint={`/assets/${id}/history`} columns={HISTORY_COLS} emptyTitle="No recorded history" emptyDescription="Changes to this asset (new versions, lifecycle and classification changes) are listed here." /></TabsContent>
         </Tabs>
