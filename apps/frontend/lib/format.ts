@@ -38,7 +38,15 @@ export function str(v: unknown): string {
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
+/** Dot-path lookup; `a|b.c` tries alternatives in order (tolerates shape differences between list endpoints). */
 export function get(obj: unknown, path: string): unknown {
+  if (path.includes("|")) {
+    for (const alt of path.split("|")) {
+      const v = get(obj, alt);
+      if (v !== undefined && v !== null && v !== "") return v;
+    }
+    return undefined;
+  }
   return path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), obj);
 }
 export function toCsv(rows: Record<string, unknown>[], columns: { key: string; header: string }[]): string {
