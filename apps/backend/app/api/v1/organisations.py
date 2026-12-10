@@ -54,3 +54,13 @@ def create_scope(body: ScopeIn, ctx: OrgContext = Depends(require_org("analyst")
 def list_scopes(ctx: OrgContext = Depends(require_org()), db: Session = Depends(get_db)):
     rows = db.scalars(select(AssessmentScope).where(AssessmentScope.organisation_id == ctx.organisation_id))
     return [{"id": str(s.id), "name": s.name, "description": s.description, "includes_sogs": s.includes_sogs} for s in rows]
+
+
+@router.get("/members")
+def list_members(ctx: OrgContext = Depends(require_org()), db: Session = Depends(get_db)):
+    """Members of the caller's organisation (for owner pickers). Only id, name, email and role are exposed."""
+    rows = db.execute(select(User, OrganisationMembership.role)
+                      .join(OrganisationMembership, OrganisationMembership.user_id == User.id)
+                      .where(OrganisationMembership.organisation_id == ctx.organisation_id)
+                      .order_by(User.display_name, User.email)).all()
+    return [{"id": str(u.id), "email": u.email, "display_name": u.display_name, "role": r} for u, r in rows]

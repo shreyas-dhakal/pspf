@@ -28,3 +28,11 @@ def test_org_isolation():
 
 def test_requires_auth():
     assert client.get("/api/v1/organisations").status_code == 401
+
+
+def test_members_only_own_org():
+    a, b = _user(), _user()
+    org_a = client.post("/api/v1/organisations", json={"name": "A"}, headers=a).json()["id"]
+    org_b = client.post("/api/v1/organisations", json={"name": "B"}, headers=b).json()["id"]
+    assert len(client.get("/api/v1/organisations/members", headers={**a, "X-Organisation-Id": org_a}).json()) == 1
+    assert client.get("/api/v1/organisations/members", headers={**a, "X-Organisation-Id": org_b}).status_code == 403

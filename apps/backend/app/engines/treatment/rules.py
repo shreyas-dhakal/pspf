@@ -48,7 +48,9 @@ PRIORITY = (*PERMANENT, *INTERIM, "accept")
 def applicable_options(*, lifecycle_state, exposed, fixed_versions, evidence_flags, has_dependents=False):
     kinds = {"accept"}
     if fixed_versions:
-        if lifecycle_state in {"supported", "approaching_eos", "extended_support"}:
+        # A scanner-reported fixed version is evidence a patch exists; withhold it only when the
+        # product is verifiably out of all support (unknown lifecycle must not hide a documented fix).
+        if lifecycle_state not in {"eol", "end_all_verified_support"}:
             kinds.add("patch")
         kinds.add("improve_monitoring")
     if exposed in {"public", "internal"}:
