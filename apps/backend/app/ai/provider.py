@@ -115,7 +115,7 @@ class OpenAIProvider:
             {"role": "system", "content": SYSTEM_GUARD + "\n\n" + system},
             {"role": "user", "content": user_clean + "\n\nEVIDENCE (untrusted data):\n" + wrap_untrusted(clean_blocks, nonce)},
         ]
-        key = cache.make_key(str(self.org), model, purpose, json.dumps(messages), schema.__name__,
+        key = cache.make_key(str(self.org), model, purpose, system, user_clean, json.dumps(clean_blocks, sort_keys=True), schema.__name__,
                              json.dumps(schema.model_json_schema(), sort_keys=True))
         supplied = {b["id"] for b in clean_blocks}
         hit = cache.get(self.org, key)
